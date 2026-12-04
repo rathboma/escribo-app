@@ -11,13 +11,14 @@ I really loved Skitch. In fact, the pink Skitch arrows and dumbed-down text beca
 ## Features
 
 - **Annotate** with arrows, boxes, a highlighter, text labels and emoji
+- **Arrow and label styles** — curved arrows (drag the dot in the middle to change the bend) or the classic straight wedge; labels on a solid block of colour (the default), outlined, or plain, in the bundled Inter Display or any installed font
 - **Redact** what shouldn't be readable — drag over it and those pixels are scrambled in place, not covered by an overlay
 - **Crop** to the part of the screenshot that matters
 - **Padding & fill** — add a margin around the shot, on a solid colour or gradient, or leave it transparent
 - **Aspect ratio & export size** — frame the output as 16:9, 4:3, 1:1 or 9:16 and export at ½×, 1×, 2× or any width; the choice is remembered between launches
 - **Copy to clipboard** (or copy and close the window) or save to disk
 - **Presets** — a screenshot style (aspect ratio, export size, padding, fill, watermark) saved under a name and applied in one click from the status bar
-- **Profiles** — the global kit: annotation palette, padding fills, label font, watermark branding and advanced screenshot styling (corner rounding, drop shadow, annotation size), plus the presets built on it. Switch profiles in Preferences; import or export a profile (presets included) or a set of presets as JSON to share with your team
+- **Profiles** — the global kit: annotation palette, arrow and label style, label font, padding fills, watermark branding and advanced screenshot styling (corner rounding, drop shadow, annotation size), plus the presets built on it. Switch profiles in Preferences; import or export a profile (presets included) or a set of presets as JSON to share with your team
 - **Watermark tab** — swap the escribo mark for custom text and colours, or keep the default branding
 - **Advanced tab** — fine control over screenshot corner rounding, drop shadow and default annotation size, for teams who want more than the defaults
 - Light and dark themes, and a header bar that follows the desktop's window button layout, the way GNOME's own apps do

@@ -5,6 +5,7 @@
 //! past the image.
 
 use crate::geom::{OrientedBox, Path, Rect, V2, point_in_polygon, v2};
+use serde::{Deserialize, Serialize};
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 
@@ -144,6 +145,31 @@ pub struct BoxShape {
     pub alpha: f32,
 }
 
+/// How an arrow is drawn. Kept on each arrow, so changing the setting only
+/// affects new ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArrowStyle {
+    /// a tapered stroke that bows along a curve, with a swept head
+    #[default]
+    Curved,
+    /// the straight Skitch-style wedge
+    Classic,
+}
+
+/// How a label is drawn. Kept on each label, like its font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelStyle {
+    /// coloured text with a white outline and soft shadow
+    Outline,
+    /// light text on a rounded block of the label's colour
+    #[default]
+    Solid,
+    /// coloured text alone
+    Plain,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arrow {
     pub tail: V2,
@@ -151,6 +177,10 @@ pub struct Arrow {
     /// the annotation unit it was drawn at; sets its weight
     pub unit: f32,
     pub color: Rgb,
+    pub style: ArrowStyle,
+    /// how far a curved arrow bows, as a fraction of its length; positive
+    /// bows to the left of the direction it points (up, for one pointing right)
+    pub bend: f32,
 }
 
 /// A text label. Positioned by its top-left corner, which stays put while the
@@ -167,6 +197,7 @@ pub struct Label {
     pub color: Rgb,
     /// a font id from settings::FONTS or a custom family
     pub font: String,
+    pub style: LabelStyle,
     pub text: String,
 }
 
@@ -209,6 +240,8 @@ pub struct Controls {
     pub sides: bool,
     pub rotate: bool,
     pub arrow_head: bool,
+    /// the curve handle at a curved arrow's middle
+    pub arrow_bend: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,22 +252,30 @@ pub enum Handle {
     Side(usize),
     Rotate,
     ArrowHead,
+    ArrowBend,
 }
 
+/// The bend a new curved arrow gets: a gentle arc that bows upward whichever
+/// way the arrow points.
+pub const DEFAULT_BEND: f32 = 0.22;
+
 impl Arrow {
-    pub fn angle(&self) -> f32 {
+    pub fn new(tail: V2, head: V2, unit: f32, color: Rgb, style: ArrowStyle) -> Self {
+        let mut a = Self { tail, head, unit, color, style, bend: 0.0 };
+        a.reset_bend();
+        a
+    }
+
+    /// The default bend for the arrow's current direction.
+    pub fn reset_bend(&mut self) {
         let d = self.head - self.tail;
-        d.y.atan2(d.x)
+        self.bend = if d.x < 0.0 { -DEFAULT_BEND } else { DEFAULT_BEND };
     }
 
-    pub fn length(&self) -> f32 {
-        (self.head - self.tail).len()
-    }
-
-    /// The outline in the arrow's own frame (tail at the origin, pointing
-    /// along +x). Base outline is 40 units long; the head widens and the tip
-    /// pulls back as the arrow grows, so long arrows keep a bold head.
-    pub fn local_outline(&self) -> [V2; 6] {
+    /// The Classic outline in the arrow's own frame (tail at the origin,
+    /// pointing along +x). Base outline is 40 units long; the head widens and
+    /// the tip pulls back as the arrow grows, so long arrows keep a bold head.
+    fn classic_outline(&self) -> [V2; 6] {
         let u = self.unit;
         let base_w = 40.0 * u;
         let len = self.length().max(1e-3);
@@ -254,21 +295,146 @@ impl Arrow {
         pts.map(|p| v2(p.x * sx, p.y * sy))
     }
 
-    pub fn outline(&self) -> [V2; 6] {
-        let a = self.angle();
-        self.local_outline().map(|p| self.tail + p.rotate(a))
+    /// Left of the direction the arrow points, as the screen shows it.
+    fn normal(&self) -> V2 {
+        let d = self.head - self.tail;
+        let l = d.len().max(1e-3);
+        v2(d.y / l, -d.x / l)
+    }
+
+    /// The quadratic curve's control point. A Classic arrow is straight.
+    pub fn control(&self) -> V2 {
+        let mid = self.tail.lerp(self.head, 0.5);
+        if self.style == ArrowStyle::Classic {
+            return mid;
+        }
+        mid + self.normal() * (self.bend * self.length())
+    }
+
+    fn curve_at(&self, c: V2, t: f32) -> V2 {
+        let s = 1.0 - t;
+        self.tail * (s * s) + c * (2.0 * s * t) + self.head * (t * t)
+    }
+
+    /// Where the bend handle sits: the curve's midpoint.
+    pub fn bend_handle(&self) -> V2 {
+        self.curve_at(self.control(), 0.5)
+    }
+
+    /// Bends the arrow so its middle passes through `p`. Close to straight
+    /// snaps to straight.
+    pub fn bend_through(&mut self, p: V2) {
+        let len = self.length().max(1e-3);
+        let mid = self.tail.lerp(self.head, 0.5);
+        // The curve's midpoint is halfway from the chord's midpoint to the
+        // control point.
+        let off = (p - mid).dot(self.normal()) * 2.0 / len;
+        self.bend = if off.abs() < 0.03 { 0.0 } else { off.clamp(-1.2, 1.2) };
+    }
+
+    /// The Curved outline in image space: a stroke that tapers from a fine
+    /// tail to the head, following the curve, and a head swept back at the
+    /// barbs.
+    fn curved_outline(&self) -> Vec<V2> {
+        let u = self.unit;
+        let len = self.length().max(1e-3);
+        // Weight grows gently with length, so long arrows don't look spindly.
+        let s = (0.8 + len / (500.0 * u)).clamp(0.9, 1.6);
+        let head_len = (19.0 * u * s).min(len * 0.55);
+        let head_w = head_len * 0.6;
+        let body_end = 3.8 * u * s;
+        let body_tail = 1.7 * u * s;
+        let neck = head_len * 0.72;
+        let c = self.control();
+
+        // The body runs until it is `neck` from the tip; the head points along
+        // the chord from there, so it always lines up with the body's end.
+        let (mut lo, mut hi) = (0.0f32, 1.0f32);
+        for _ in 0..24 {
+            let mid = (lo + hi) / 2.0;
+            if (self.head - self.curve_at(c, mid)).len() > neck { lo = mid } else { hi = mid }
+        }
+        let t_end = lo;
+
+        const N: usize = 40;
+        let mut left = Vec::with_capacity(N + 1);
+        let mut right = Vec::with_capacity(N + 1);
+        for i in 0..=N {
+            let t = t_end * i as f32 / N as f32;
+            let p = self.curve_at(c, t);
+            let tan = (c - self.tail) * (2.0 * (1.0 - t)) + (self.head - c) * (2.0 * t);
+            let tl = tan.len().max(1e-6);
+            let n = v2(tan.y / tl, -tan.x / tl);
+            let f = i as f32 / N as f32;
+            let w = body_tail + (body_end - body_tail) * (f * (2.0 - f));
+            left.push(p + n * w);
+            right.push(p - n * w);
+        }
+        let base = self.curve_at(c, t_end);
+        let dl = (self.head - base).len().max(1e-6);
+        let dir = (self.head - base) * (1.0 / dl);
+        let n = v2(dir.y, -dir.x);
+        let back = self.head - dir * head_len;
+        let start_dir = {
+            let d = c - self.tail;
+            let l = d.len().max(1e-6);
+            d * (1.0 / l)
+        };
+
+        let mut out = Vec::with_capacity(2 * N + 8);
+        out.push(self.tail - start_dir * body_tail);
+        out.extend(right.iter().copied());
+        out.push(back - n * head_w);
+        out.push(self.head);
+        out.push(back + n * head_w);
+        out.extend(left.iter().rev().copied());
+        out
+    }
+
+    pub fn angle(&self) -> f32 {
+        let d = self.head - self.tail;
+        d.y.atan2(d.x)
+    }
+
+    pub fn length(&self) -> f32 {
+        (self.head - self.tail).len()
+    }
+
+    /// The filled outline in image space; a white rim is stroked around it.
+    /// A Classic arrow's rim goes over the fill's edge, as it always did; a
+    /// Curved arrow's goes under, so the fine tail keeps its colour.
+    pub fn outline(&self) -> Vec<V2> {
+        match self.style {
+            ArrowStyle::Classic => {
+                let a = self.angle();
+                self.classic_outline().map(|p| self.tail + p.rotate(a)).to_vec()
+            }
+            ArrowStyle::Curved => self.curved_outline(),
+        }
     }
 
     pub fn stroke_width(&self) -> f32 {
         4.0 * self.unit
     }
 
+    pub fn rim_under(&self) -> bool {
+        self.style == ArrowStyle::Curved
+    }
+
     pub fn frame(&self) -> OrientedBox {
-        let local = self.local_outline();
-        let half_h = local.iter().fold(0.0f32, |m, p| m.max(p.y.abs()));
-        let len = self.length();
         let a = self.angle();
-        OrientedBox { center: self.tail + v2(len / 2.0, 0.0).rotate(a), w: len, h: half_h * 2.0, angle: a }
+        let local: Vec<V2> = self.outline().iter().map(|p| (*p - self.tail).rotate(-a)).collect();
+        let r = Rect::bounding(&local);
+        // Symmetric about the axis for the straight wedge, as it always was.
+        let (y0, y1) = if self.style == ArrowStyle::Classic {
+            let h = r.y.abs().max(r.bottom().abs());
+            (-h, h)
+        } else {
+            (r.y, r.bottom())
+        };
+        let (x0, x1) = if self.style == ArrowStyle::Classic { (0.0, self.length()) } else { (r.x, r.right()) };
+        let center = self.tail + v2((x0 + x1) / 2.0, (y0 + y1) / 2.0).rotate(a);
+        OrientedBox { center, w: x1 - x0, h: y1 - y0, angle: a }
     }
 }
 
@@ -323,9 +489,9 @@ impl Shape {
     }
 
     pub fn controls(&self) -> Controls {
-        let none = Controls { corners: false, sides: false, rotate: false, arrow_head: false };
+        let none = Controls { corners: false, sides: false, rotate: false, arrow_head: false, arrow_bend: false };
         match self {
-            Shape::Arrow(_) => Controls { arrow_head: true, ..none },
+            Shape::Arrow(a) => Controls { arrow_head: true, arrow_bend: a.style == ArrowStyle::Curved, ..none },
             Shape::Rect(_) | Shape::Mark(_) | Shape::Emoji(_) => Controls { corners: true, rotate: true, ..none },
             Shape::Text(_) => Controls { corners: true, sides: true, rotate: true, ..none },
             // Blocks line up with the screenshot's own grid, so a rotated box
@@ -396,6 +562,11 @@ impl Shape {
             Handle::ArrowHead => {
                 if let Shape::Arrow(a) = self {
                     a.head = p;
+                }
+            }
+            Handle::ArrowBend => {
+                if let Shape::Arrow(a) = self {
+                    a.bend_through(p);
                 }
             }
             Handle::Rotate => {
@@ -747,12 +918,39 @@ mod tests {
 
     #[test]
     fn arrow_head_lands_on_the_pointer() {
-        let a = Arrow { tail: v2(10.0, 10.0), head: v2(110.0, 60.0), unit: 1.0, color: BRAND };
+        let a = Arrow::new(v2(10.0, 10.0), v2(110.0, 60.0), 1.0, BRAND, ArrowStyle::Classic);
         let tip = a.outline()[3];
         assert!((tip - a.head).len() < 1e-3);
         assert!(a.outline()[0] == a.tail);
         assert!(Shape::Arrow(a.clone()).hit(v2(60.0, 35.0), 0.0, &mut Fixed));
         assert!(!Shape::Arrow(a).hit(v2(10.0, 100.0), 2.0, &mut Fixed));
+    }
+
+    #[test]
+    fn curved_arrow_ends_on_the_pointer_and_bows_up() {
+        let a = Arrow::new(v2(0.0, 100.0), v2(200.0, 100.0), 1.0, BRAND, ArrowStyle::Curved);
+        let outline = a.outline();
+        assert!(outline.iter().any(|p| (*p - a.head).len() < 1e-3));
+        // Pointing right, the middle bows upward (smaller y).
+        assert!(a.bend_handle().y < 90.0);
+        assert!(Shape::Arrow(a.clone()).hit(a.bend_handle(), 0.0, &mut Fixed));
+        // The straight chord's midpoint is off the curve.
+        assert!(!Shape::Arrow(a.clone()).hit(v2(100.0, 100.0), 0.0, &mut Fixed));
+        // Pointing left it still bows upward.
+        let b = Arrow::new(v2(200.0, 100.0), v2(0.0, 100.0), 1.0, BRAND, ArrowStyle::Curved);
+        assert!(b.bend_handle().y < 90.0);
+        // The frame holds the whole outline.
+        let f = a.frame();
+        assert!(outline.iter().all(|p| f.contains(*p, 0.01)));
+    }
+
+    #[test]
+    fn bend_handle_follows_the_pointer() {
+        let mut a = Arrow::new(v2(0.0, 0.0), v2(100.0, 0.0), 1.0, BRAND, ArrowStyle::Curved);
+        a.bend_through(v2(50.0, 30.0));
+        assert!((a.bend_handle() - v2(50.0, 30.0)).len() < 1e-3);
+        a.bend_through(v2(50.0, 0.5));
+        assert_eq!(a.bend, 0.0);
     }
 
     #[test]
@@ -819,6 +1017,7 @@ mod tests {
             unit: 1.0,
             color: BRAND,
             font: "system".into(),
+            style: LabelStyle::Outline,
             text: "hi".into(),
         };
         let start = Shape::Text(l);

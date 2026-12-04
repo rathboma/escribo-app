@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
         radius: 2.0 * u,
         alpha: 1.0,
     }));
-    doc.add(Shape::Arrow(Arrow { tail: v2(200.0, 500.0), head: v2(620.0, 330.0), unit: u, color: BRAND }));
+    doc.add(Shape::Arrow(Arrow::new(v2(200.0, 500.0), v2(620.0, 330.0), u, BRAND, ArrowStyle::Curved)));
     doc.add(Shape::Redact(Rect::new(100.0, 250.0, 260.0, 60.0)));
     doc.add(Shape::Text(Label {
         origin: v2(90.0, 560.0),
@@ -53,7 +53,8 @@ fn main() -> anyhow::Result<()> {
         font_size: 22.0 * u,
         unit: u,
         color: BRAND,
-        font: "system".into(),
+        font: "modern".into(),
+        style: LabelStyle::Outline,
         text: "Look here 🔥 this label wraps nicely".into(),
     }));
     doc.add(Shape::Emoji(Emoji {

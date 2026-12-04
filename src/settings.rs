@@ -8,6 +8,7 @@
 //! renderer did it: an import is untrusted, and a bad field falls back to its
 //! default rather than failing the whole file.
 
+use crate::doc::{ArrowStyle, LabelStyle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -40,23 +41,31 @@ pub const OUT_W_MIN: u32 = 240;
 pub const OUT_W_MAX: u32 = 8000;
 pub const PAD_MAX: u32 = 18;
 
-/// Label fonts. Families that exist offline everywhere, plus the bundled brand
-/// script; anything else is stored as a custom family string.
+/// Label fonts. The bundled Inter Display and brand script, plus families
+/// that exist offline everywhere; anything else is stored as a custom family
+/// string.
 pub struct FontChoice {
     pub id: &'static str,
     pub label: &'static str,
     /// A CSS family list; the first family installed wins.
     pub css: &'static str,
+    /// The weight labels are set in.
+    pub weight: u16,
 }
 
 /// The UI's own font, as the old stylesheet named it.
 pub const UI_FONT: &str = "Cantarell, Ubuntu, \"Segoe UI\", system-ui, sans-serif";
 
-pub const FONTS: [FontChoice; 4] = [
-    FontChoice { id: "system", label: "System", css: UI_FONT },
-    FontChoice { id: "serif", label: "Serif", css: "Georgia, \"Times New Roman\", serif" },
-    FontChoice { id: "mono", label: "Mono", css: "Menlo, Consolas, \"DejaVu Sans Mono\", monospace" },
-    FontChoice { id: "script", label: "Script", css: "Cookie, cursive" },
+/// The default label font: bundled, so a label looks the same on every
+/// machine and in every export.
+pub const DEFAULT_FONT: &str = "modern";
+
+pub const FONTS: [FontChoice; 5] = [
+    FontChoice { id: "modern", label: "Modern", css: "\"Inter Display\", Inter, sans-serif", weight: 700 },
+    FontChoice { id: "system", label: "System", css: UI_FONT, weight: 900 },
+    FontChoice { id: "serif", label: "Serif", css: "Georgia, \"Times New Roman\", serif", weight: 900 },
+    FontChoice { id: "mono", label: "Mono", css: "Menlo, Consolas, \"DejaVu Sans Mono\", monospace", weight: 900 },
+    FontChoice { id: "script", label: "Script", css: "Cookie, cursive", weight: 900 },
 ];
 
 /// The family list for a label font setting: a known id, or a custom family.
@@ -67,6 +76,16 @@ pub fn font_css(id: &str) -> String {
         None => format!("{}, sans-serif", id.trim()),
     }
 }
+
+/// The weight a label in this font is set in; custom families go bold.
+pub fn font_weight(id: &str) -> u16 {
+    FONTS.iter().find(|f| f.id == id).map(|f| f.weight).unwrap_or(700)
+}
+
+pub const ARROW_STYLES: [(ArrowStyle, &str); 2] = [(ArrowStyle::Curved, "Curved"), (ArrowStyle::Classic, "Classic")];
+
+pub const LABEL_STYLES: [(LabelStyle, &str); 3] =
+    [(LabelStyle::Solid, "Solid"), (LabelStyle::Outline, "Outline"), (LabelStyle::Plain, "Plain")];
 
 /* ==========================================================================
 Advanced
@@ -363,6 +382,10 @@ pub struct Kit {
     pub solid_bg: Vec<String>,
     pub grad_bg: Vec<Gradient>,
     pub font: String,
+    /// how new arrows are drawn
+    pub arrow_style: ArrowStyle,
+    /// how new labels are drawn
+    pub label_style: LabelStyle,
     /// 'default' is the escribo mark and wordmark; 'custom' is free text with
     /// no icon. Colour and background apply to both.
     pub wm_mode: WmMode,
@@ -381,7 +404,9 @@ impl Default for Kit {
             grad_bg: [("#2B3242", "#12151D"), ("#FFD9E8", "#FF9CC6"), ("#C6E2FF", "#7FAEFF"), ("#D9F5E8", "#8AD6B8")]
                 .map(|(a, b)| Gradient { a: a.into(), b: b.into() })
                 .to_vec(),
-            font: "system".into(),
+            font: DEFAULT_FONT.into(),
+            arrow_style: ArrowStyle::default(),
+            label_style: LabelStyle::default(),
             wm_mode: WmMode::Default,
             wm_text: String::new(),
             wm_color: "#7c7c88".into(),
@@ -428,8 +453,21 @@ impl Kit {
                 .get("font")
                 .and_then(Value::as_str)
                 .filter(|f| !f.trim().is_empty() && f.encode_utf16().count() <= 120)
+                // Before arrow styles existed, "system" was simply the default
+                // nobody had changed: such a profile moves to the new default.
+                .filter(|f| !(*f == "system" && !src.contains_key("arrowStyle")))
                 .map(str::to_string)
                 .unwrap_or(d.font),
+            arrow_style: src
+                .get("arrowStyle")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.arrow_style),
+            label_style: src
+                .get("labelStyle")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.label_style),
             wm_mode: if src.get("wmMode").and_then(Value::as_str) == Some("custom") {
                 WmMode::Custom
             } else {
@@ -1048,6 +1086,42 @@ pub fn fmt_num(n: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn label_and_arrow_styles_round_trip_and_old_defaults_move_on() {
+        // A fresh profile gets the bundled font, curved arrows, solid labels.
+        let fresh = Settings::from_value(&Value::Null);
+        assert_eq!(fresh.kit().font, DEFAULT_FONT);
+        assert_eq!(fresh.kit().arrow_style, ArrowStyle::Curved);
+        assert_eq!(fresh.kit().label_style, LabelStyle::Solid);
+
+        // A profile saved before styles existed, still on the old default
+        // font, moves to the new one; a font someone picked stays.
+        let old = json!({ "profiles": [
+            { "id": "prof_a", "name": "A", "font": "system" },
+            { "id": "prof_b", "name": "B", "font": "serif" },
+        ]});
+        let s = Settings::from_value(&old);
+        assert_eq!(s.profiles[0].kit.font, DEFAULT_FONT);
+        assert_eq!(s.profiles[1].kit.font, "serif");
+
+        // Once saved with styles, "system" is a choice and is kept, and the
+        // styles survive an export and import.
+        let mut p = s.profiles[0].clone();
+        p.kit.font = "system".into();
+        p.kit.arrow_style = ArrowStyle::Classic;
+        p.kit.label_style = LabelStyle::Outline;
+        let back = Profile::sanitize(&serde_json::to_value(&p).unwrap()).unwrap();
+        assert_eq!(back.kit.font, "system");
+        assert_eq!(back.kit.arrow_style, ArrowStyle::Classic);
+        assert_eq!(back.kit.label_style, LabelStyle::Outline);
+
+        // Unknown values fall back to the defaults.
+        let bad = json!({ "profiles": [{ "id": "prof_c", "name": "C", "arrowStyle": "zigzag", "labelStyle": 3 }] });
+        let s = Settings::from_value(&bad);
+        assert_eq!(s.kit().arrow_style, ArrowStyle::Curved);
+        assert_eq!(s.kit().label_style, LabelStyle::Solid);
+    }
 
     #[test]
     fn legacy_flat_settings_fold_into_one_profile() {
