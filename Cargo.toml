@@ -34,8 +34,10 @@ swash = "0.2"
 unicode-segmentation = "1"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 
+# gpui-ce's clipboard only writes text; arboard carries images.
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
-# gpui-ce's Linux clipboard only writes text; arboard carries images.
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 notify = { version = "8", default-features = false }

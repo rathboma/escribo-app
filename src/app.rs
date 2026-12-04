@@ -244,6 +244,7 @@ Images out
 /// data-control protocol). Both keep serving the image after the window that
 /// copied it closes, as escribo stays running in the tray.
 pub fn copy_image(w: u32, h: u32, rgba: Vec<u8>) -> Result<()> {
+    #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Wayland" {
         let png = crate::raster::encode_png(w, h, &rgba)?;
         match wl_copy(&png) {
@@ -272,7 +273,7 @@ impl std::fmt::Display for NeedWlClipboard {
     }
 }
 
-#[cfg(target_os = "linux")]
+/// arboard on X11, Wayland (data-control), Windows and macOS.
 fn copy_with_arboard(w: u32, h: u32, rgba: Vec<u8>) -> Result<()> {
     static CLIPBOARD: OnceLock<Mutex<Option<arboard::Clipboard>>> = OnceLock::new();
     let slot = CLIPBOARD.get_or_init(|| Mutex::new(None));
@@ -285,11 +286,7 @@ fn copy_with_arboard(w: u32, h: u32, rgba: Vec<u8>) -> Result<()> {
         .context("could not put the image on the clipboard")
 }
 
-#[cfg(not(target_os = "linux"))]
-fn copy_with_arboard(_: u32, _: u32, _: Vec<u8>) -> Result<()> {
-    Err(anyhow!("image copy is not supported on this platform yet"))
-}
-
+#[cfg(target_os = "linux")]
 fn wl_copy(png: &[u8]) -> Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
