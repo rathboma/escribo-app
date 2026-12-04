@@ -1,0 +1,9 @@
+{
+  "_comment": "Shared with escribo-web (test/fixtures/license-key.json). TEST key pair only: never used for real keys.",
+  "seed_base64": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+  "public_key_hex": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+  "key_id": 0,
+  "license_id": "0123456789abcdef",
+  "issue_day": 337,
+  "key": "ESCRIBO-04002-8T5CY-4TQKF-F058Q-PQT4A-FSP9J-DKEP0-W1M80-GYWFY-HEF8K-G6EQQ-V7KMH-NCPD3-TKDR4-4JDKJ-5Y0P0-VTD10-DJY4A-HQ14J-87NA4-MTT4D-RD8QB-BT6CS-DH92Y-18"
+}

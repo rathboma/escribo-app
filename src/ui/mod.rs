@@ -131,6 +131,8 @@ pub struct Editor {
     pub(crate) license_view: Option<LicenseView>,
     /// The personal-use confirmation box.
     pub(crate) personal_ticked: bool,
+    /// Why the last pasted license key was refused, shown in the dialog.
+    pub(crate) license_key_error: Option<&'static str>,
     pub(crate) text: Rc<RefCell<TextEngine>>,
     pub(crate) doc: Option<Document>,
     pub(crate) loading: bool,
@@ -224,6 +226,7 @@ impl Editor {
             license,
             license_view: None,
             personal_ticked: false,
+            license_key_error: None,
             text,
             doc: None,
             loading: false,
