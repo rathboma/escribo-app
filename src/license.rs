@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Where "Buy a license" goes.
-pub const BUY_URL: &str = "https://escriboapp.com/buy/";
+pub const PRICING_URL: &str = "https://escriboapp.com/buy/";
 /// How long the commercial trial lasts.
 pub const TRIAL_DAYS: u64 = 30;
 const DAY_SECS: u64 = 24 * 60 * 60;

@@ -3,7 +3,7 @@
 
 use super::widgets::{button, icon, mark, primary_button};
 use super::{Editor, LicenseView};
-use crate::license::{BUY_URL, Status, TRIAL_DAYS};
+use crate::license::{PRICING_URL, Status, TRIAL_DAYS};
 use crate::theme::{self, Theme};
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -386,7 +386,7 @@ impl Editor {
         let buy = |label: &'static str, primary: bool| {
             let el =
                 if primary { primary_button("license-buy", label, theme) } else { button("license-buy", label, theme) };
-            el.on_click(cx.listener(|_, _, _, cx| cx.open_url(BUY_URL)))
+            el.on_click(cx.listener(|_, _, _, cx| cx.open_url(PRICING_URL)))
         };
         let back = button("license-back", "Back", theme)
             .on_click(cx.listener(|this, _, _, cx| this.show_license_page(LicenseView::Choose, cx)));
