@@ -332,7 +332,7 @@ impl Editor {
                     .child(field("font-custom", &self.inputs.font, "Or any installed font family, e.g. Inter", theme)),
             )
             .child(title("Label style", theme).mt(px(16.0)))
-            .child(note("Outlined text, text on a solid block of colour, or plain text.", theme))
+            .child(note("Text on a solid block of colour, outlined text, or plain text.", theme))
             .child(segmented(theme).children(labels))
             .child(title("Arrow style", theme).mt(px(16.0)))
             .child(note("Curved arrows bend; drag the dot in the middle to change the curve.", theme))

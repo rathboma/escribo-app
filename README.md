@@ -11,7 +11,7 @@ I really loved Skitch. In fact, the pink Skitch arrows and dumbed-down text beca
 ## Features
 
 - **Annotate** with arrows, boxes, a highlighter, text labels and emoji
-- **Arrow and label styles** — curved arrows (drag the dot in the middle to change the bend) or the classic straight wedge; labels outlined, on a solid block of colour, or plain, in the bundled Inter Display or any installed font
+- **Arrow and label styles** — curved arrows (drag the dot in the middle to change the bend) or the classic straight wedge; labels on a solid block of colour (the default), outlined, or plain, in the bundled Inter Display or any installed font
 - **Redact** what shouldn't be readable — drag over it and those pixels are scrambled in place, not covered by an overlay
 - **Crop** to the part of the screenshot that matters
 - **Padding & fill** — add a margin around the shot, on a solid colour or gradient, or leave it transparent

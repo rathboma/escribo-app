@@ -85,7 +85,7 @@ pub fn font_weight(id: &str) -> u16 {
 pub const ARROW_STYLES: [(ArrowStyle, &str); 2] = [(ArrowStyle::Curved, "Curved"), (ArrowStyle::Classic, "Classic")];
 
 pub const LABEL_STYLES: [(LabelStyle, &str); 3] =
-    [(LabelStyle::Outline, "Outline"), (LabelStyle::Solid, "Solid"), (LabelStyle::Plain, "Plain")];
+    [(LabelStyle::Solid, "Solid"), (LabelStyle::Outline, "Outline"), (LabelStyle::Plain, "Plain")];
 
 /* ==========================================================================
 Advanced
@@ -1089,11 +1089,11 @@ mod tests {
 
     #[test]
     fn label_and_arrow_styles_round_trip_and_old_defaults_move_on() {
-        // A fresh profile gets the bundled font, curved arrows, outlined text.
+        // A fresh profile gets the bundled font, curved arrows, solid labels.
         let fresh = Settings::from_value(&Value::Null);
         assert_eq!(fresh.kit().font, DEFAULT_FONT);
         assert_eq!(fresh.kit().arrow_style, ArrowStyle::Curved);
-        assert_eq!(fresh.kit().label_style, LabelStyle::Outline);
+        assert_eq!(fresh.kit().label_style, LabelStyle::Solid);
 
         // A profile saved before styles existed, still on the old default
         // font, moves to the new one; a font someone picked stays.
@@ -1110,17 +1110,17 @@ mod tests {
         let mut p = s.profiles[0].clone();
         p.kit.font = "system".into();
         p.kit.arrow_style = ArrowStyle::Classic;
-        p.kit.label_style = LabelStyle::Solid;
+        p.kit.label_style = LabelStyle::Outline;
         let back = Profile::sanitize(&serde_json::to_value(&p).unwrap()).unwrap();
         assert_eq!(back.kit.font, "system");
         assert_eq!(back.kit.arrow_style, ArrowStyle::Classic);
-        assert_eq!(back.kit.label_style, LabelStyle::Solid);
+        assert_eq!(back.kit.label_style, LabelStyle::Outline);
 
         // Unknown values fall back to the defaults.
         let bad = json!({ "profiles": [{ "id": "prof_c", "name": "C", "arrowStyle": "zigzag", "labelStyle": 3 }] });
         let s = Settings::from_value(&bad);
         assert_eq!(s.kit().arrow_style, ArrowStyle::Curved);
-        assert_eq!(s.kit().label_style, LabelStyle::Outline);
+        assert_eq!(s.kit().label_style, LabelStyle::Solid);
     }
 
     #[test]

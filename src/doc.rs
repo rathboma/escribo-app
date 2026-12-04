@@ -162,9 +162,9 @@ pub enum ArrowStyle {
 #[serde(rename_all = "lowercase")]
 pub enum LabelStyle {
     /// coloured text with a white outline and soft shadow
-    #[default]
     Outline,
     /// light text on a rounded block of the label's colour
+    #[default]
     Solid,
     /// coloured text alone
     Plain,
