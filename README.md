@@ -106,8 +106,9 @@ has to be bumped or pushed first. Pushing a `v*` tag yourself, as
    publishes as a prerelease.
 
 The version comes from the tag: every build runs `bin/set-version.sh` first,
-so `Cargo.toml` on `main` doesn't need to match. A tag that already exists on
-another commit stops the run, so a typo can't re-release an old commit.
+so `Cargo.toml` on `main` doesn't need to match. If a run fails, fix it and
+run it again with the same tag: an unpublished tag moves to the new commit,
+but a published one is never re-tagged.
 
 The website's `/download` page reads the latest published release, so a
 version is downloadable the moment step 3 finishes.
