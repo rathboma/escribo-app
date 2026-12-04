@@ -31,7 +31,11 @@ ISCC="$(command -v iscc || true)"
 [ -n "$ISCC" ] || ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 [ -x "$ISCC" ] || { echo "Inno Setup (iscc) not found" >&2; exit 1; }
 win() { cygpath -w "$1"; }
-"$ISCC" /Q "/DVersion=$VERSION" "/DExe=$(win "$EXE")" "/DOutputDir=$(win "$DIST")" \
+# Git Bash rewrites arguments that start with "/" as paths, turning iscc's
+# /Q and /D switches into extra file names ("You may not specify more than one
+# script filename"). The paths below are already Windows paths, so turn the
+# rewriting off for this call.
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DVersion=$VERSION" "/DExe=$(win "$EXE")" "/DOutputDir=$(win "$DIST")" \
   "$(win "$ROOT/packaging/windows/escribo.iss")"
 
 ls -la "$DIST"/escribo-"$VERSION"-windows-*.exe
