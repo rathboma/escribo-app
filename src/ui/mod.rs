@@ -11,7 +11,7 @@ mod widgets;
 pub use stage::StageGeom;
 
 use crate::app::{self, SettingsModel, Shared, Source};
-use crate::doc::{ArrowStyle, Document, Id, LabelStyle, Rgb, Shape, Tool, rgb};
+use crate::doc::{Document, Id, Rgb, Shape, Tool, rgb};
 use crate::geom::{Rect, V2, v2};
 use crate::render;
 use crate::settings::{self, Settings};
@@ -493,13 +493,13 @@ impl Editor {
         cx.notify();
     }
 
-    pub(crate) fn set_arrow_style(&mut self, style: ArrowStyle, cx: &mut Context<Self>) {
+    pub(crate) fn set_arrow_style(&mut self, style: crate::doc::ArrowStyle, cx: &mut Context<Self>) {
         self.update_settings(cx, |s| s.kit_mut().arrow_style = style);
         // Like the font: a selected arrow takes the new style straight away.
         self.restyle_selection(cx, |shape| match shape {
             Shape::Arrow(a) if a.style != style => {
                 a.style = style;
-                if style == ArrowStyle::Curved && a.bend == 0.0 {
+                if style == crate::doc::ArrowStyle::Curved && a.bend == 0.0 {
                     a.reset_bend();
                 }
                 true
@@ -508,7 +508,7 @@ impl Editor {
         });
     }
 
-    pub(crate) fn set_label_style(&mut self, style: LabelStyle, cx: &mut Context<Self>) {
+    pub(crate) fn set_label_style(&mut self, style: crate::doc::LabelStyle, cx: &mut Context<Self>) {
         self.update_settings(cx, |s| s.kit_mut().label_style = style);
         self.restyle_selection(cx, |shape| match shape {
             Shape::Text(l) if l.style != style => {
