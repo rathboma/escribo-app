@@ -545,7 +545,10 @@ mod tests {
         let mut pm = Pixmap::new(300, 80).unwrap();
         t.draw_label(&mut pm, &label("Hello"), Affine::IDENTITY);
         let pink = pm.pixels().iter().filter(|p| p.alpha() == 255 && p.red() > 200 && p.green() < 60).count();
-        let white = pm.pixels().iter().filter(|p| p.alpha() == 255 && p.red() > 240 && p.green() > 240).count();
+        // The outline is thin, and how many of its pixels come out fully
+        // opaque depends on the system font's hinting (macOS's rasterises
+        // softer than Linux's), so count the near-opaque ones too.
+        let white = pm.pixels().iter().filter(|p| p.alpha() >= 200 && p.red() > 230 && p.green() > 230).count();
         let soft = pm.pixels().iter().filter(|p| p.alpha() > 0 && p.alpha() < 120).count();
         assert!(pink > 50, "fill drawn: {pink}");
         assert!(white > 20, "outline drawn: {white}");
