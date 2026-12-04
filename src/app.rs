@@ -250,10 +250,28 @@ pub fn copy_image(w: u32, h: u32, rgba: Vec<u8>) -> Result<()> {
         let png = crate::raster::encode_png(w, h, &rgba)?;
         match wl_copy(&png) {
             Ok(()) => return Ok(()),
-            Err(err) => log::info!("wl-copy unavailable, trying arboard: {err:#}"),
+            Err(err) => {
+                log::info!("wl-copy unavailable, trying arboard: {err:#}");
+                let missing =
+                    err.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                return copy_with_arboard(w, h, rgba)
+                    .map_err(|err| if missing { err.context(NeedWlClipboard) } else { err });
+            }
         }
     }
     copy_with_arboard(w, h, rgba)
+}
+
+/// A failed copy on Wayland that wl-copy would have handled: GNOME (and
+/// other compositors without the data-control protocol) only take an image
+/// from wl-copy, so the user is told to install wl-clipboard.
+#[derive(Debug)]
+pub struct NeedWlClipboard;
+
+impl std::fmt::Display for NeedWlClipboard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("wl-copy is not installed")
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -282,8 +300,7 @@ fn wl_copy(png: &[u8]) -> Result<()> {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
-        .context("wl-copy is not installed")?;
+        .spawn()?;
     child.stdin.take().ok_or_else(|| anyhow!("wl-copy has no stdin"))?.write_all(png)?;
     // wl-copy forks to serve the clipboard and its first process exits.
     let status = child.wait()?;

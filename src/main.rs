@@ -19,6 +19,8 @@ window. A second launch hands its files to the escribo already running.
   -h, --help       show this help
   -V, --version    show the version
       --quit       quit the escribo that is running
+
+Logs go to ~/.local/state/escribo/escribo.log.
 ";
 
 fn main() {
@@ -136,21 +138,61 @@ fn start_services(cx: &mut App) {
 #[cfg(not(target_os = "linux"))]
 fn start_services(_: &mut App) {}
 
-/// A minimal stderr logger honouring RUST_LOG's level, so the binary does not
-/// carry a full logging framework.
+/// Where this run's log goes: `~/.local/state/escribo/escribo.log`. Launched
+/// from the app menu or a file manager, stderr goes nowhere, so a crash on
+/// start would leave no trace without it.
+fn log_path() -> Option<PathBuf> {
+    Some(dirs::state_dir().or_else(dirs::cache_dir)?.join("escribo").join("escribo.log"))
+}
+
+fn open_log_file() -> Option<std::fs::File> {
+    let path = log_path()?;
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    // Appended to, as a second launch writes here too; started afresh once
+    // it grows past 1 MB.
+    let big = std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20);
+    std::fs::OpenOptions::new().create(true).append(!big).write(true).truncate(big).open(path).ok()
+}
+
+/// A minimal logger honouring RUST_LOG's level, so the binary does not carry
+/// a full logging framework. It writes to stderr and to the log file; a panic
+/// is written to both too, with a backtrace, before the process aborts.
 fn env_logger_init() {
-    struct Stderr(log::LevelFilter);
-    impl log::Log for Stderr {
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    let file = Arc::new(Mutex::new(open_log_file()));
+    struct Logger(log::LevelFilter, Arc<Mutex<Option<std::fs::File>>>);
+    impl log::Log for Logger {
         fn enabled(&self, m: &log::Metadata) -> bool {
             m.level() <= self.0
         }
         fn log(&self, r: &log::Record) {
             if self.enabled(r.metadata()) {
-                eprintln!("[{}] {}: {}", r.level(), r.target(), r.args());
+                let line = format!("[{}] {}: {}", r.level(), r.target(), r.args());
+                eprintln!("{line}");
+                if let Ok(mut f) = self.1.lock() {
+                    if let Some(f) = f.as_mut() {
+                        writeln!(f, "{line}").ok();
+                    }
+                }
             }
         }
         fn flush(&self) {}
     }
+
+    let panic_file = file.clone();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        if let Ok(mut f) = panic_file.lock() {
+            if let Some(f) = f.as_mut() {
+                let bt = std::backtrace::Backtrace::force_capture();
+                writeln!(f, "escribo {} crashed: {info}\n{bt}", env!("CARGO_PKG_VERSION")).ok();
+                f.sync_all().ok();
+            }
+        }
+    }));
     let level = match std::env::var("RUST_LOG").unwrap_or_default().to_lowercase().as_str() {
         "trace" => log::LevelFilter::Trace,
         "debug" => log::LevelFilter::Debug,
@@ -159,7 +201,7 @@ fn env_logger_init() {
         "off" => log::LevelFilter::Off,
         _ => log::LevelFilter::Warn,
     };
-    if log::set_boxed_logger(Box::new(Stderr(level))).is_ok() {
+    if log::set_boxed_logger(Box::new(Logger(level, file))).is_ok() {
         log::set_max_level(level);
     }
 }
