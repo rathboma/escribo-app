@@ -59,8 +59,6 @@ impl SettingsModel {
 /// The license choice shared by every window; saved the moment it changes.
 pub struct LicenseModel {
     pub license: License,
-    /// The trial-ended reminder opens once per run, not in every window.
-    pub ended_notice_shown: bool,
 }
 
 impl LicenseModel {
@@ -89,7 +87,7 @@ impl Global for Shared {}
 impl Shared {
     pub fn init(cx: &mut App) {
         let settings = cx.new(|_| SettingsModel { settings: Settings::load(), save: None });
-        let license = cx.new(|_| LicenseModel { license: License::load(), ended_notice_shown: false });
+        let license = cx.new(|_| LicenseModel { license: License::load() });
         cx.set_global(Shared { settings, license, text: Rc::new(RefCell::new(TextEngine::new())) });
     }
 

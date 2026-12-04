@@ -34,24 +34,22 @@ impl Editor {
     /// The license dialog's page, and whether it must be answered before
     /// escribo can be used. None when it is closed.
     pub(crate) fn license_overlay(&self, cx: &gpui::App) -> Option<(LicenseView, bool)> {
-        if self.license_status(cx) == Status::Unchosen {
-            Some((self.license_view.unwrap_or(LicenseView::Choose), true))
-        } else {
-            self.license_view.map(|v| (v, false))
+        match self.license_status(cx) {
+            Status::Unchosen => Some((self.license_view.unwrap_or(LicenseView::Choose), true)),
+            // The trial is over: escribo is locked until a license is bought
+            // or the free personal license is chosen.
+            Status::TrialEnded => Some((self.license_view.unwrap_or(LicenseView::Commercial), true)),
+            _ => self.license_view.map(|v| (v, false)),
         }
     }
 
-    /// A new window: its title, and the once-a-run reminder that the trial
-    /// has ended.
+    fn locked(&self, cx: &gpui::App) -> bool {
+        matches!(self.license_status(cx), Status::Unchosen | Status::TrialEnded)
+    }
+
+    /// A new window takes its title from the license.
     pub(super) fn license_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let status = self.license_status(cx);
-        window.set_window_title(&window_title(status));
-        if status == Status::TrialEnded && !self.license.read(cx).ended_notice_shown {
-            // Not through LicenseModel::update: that would notify every
-            // window, and each closes its dialog on a change.
-            self.license.update(cx, |m, _| m.ended_notice_shown = true);
-            self.license_view = Some(LicenseView::Commercial);
-        }
+        window.set_window_title(&window_title(self.license_status(cx)));
     }
 
     /// The choice changed, maybe in another window: every window closes its
@@ -79,7 +77,7 @@ impl Editor {
 
     /// Closes the dialog, unless a choice still has to be made.
     pub(crate) fn close_license(&mut self, cx: &mut Context<Self>) {
-        if self.license_status(cx) != Status::Unchosen {
+        if !self.locked(cx) {
             self.license_view = None;
             cx.notify();
         }
@@ -296,9 +294,10 @@ impl Editor {
         let (title, text) = match status {
             Status::TrialEnded => (
                 "Your free trial has ended".to_string(),
-                "Buy a license to keep using escribo for work: $199 once, per machine, with no subscription. \
-                 Nonprofits and charities get 50% off. If you only use escribo personally, switch to the free \
-                 personal license instead."
+                "To keep using escribo for work, buy a license: $199 once, per machine, with no subscription. \
+                 Nonprofits and charities get 50% off. If your use is covered by the free personal license \
+                 (personal projects, students and academics, businesses under $700k a year), switch to it \
+                 instead."
                     .to_string(),
             ),
             Status::Trial { days_left } => (
@@ -367,8 +366,10 @@ impl Editor {
                 match status {
                     Status::TrialEnded => {
                         end.push(
-                            button("license-later", "Not now", theme)
-                                .on_click(cx.listener(|this, _, _, cx| this.close_license(cx)))
+                            button("license-personal", "Use the free personal license", theme)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.show_license_page(LicenseView::Personal, cx)),
+                                )
                                 .into_any_element(),
                         );
                         end.push(buy("Buy license", true).into_any_element());
