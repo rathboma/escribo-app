@@ -215,8 +215,8 @@ impl Editor {
                         "license-personal",
                         "Personal",
                         "Free",
-                        "Personal projects, students and academics, and businesses with under $700k a year in \
-                         revenue.",
+                        "Personal projects, students and academics, sole proprietors, and businesses of up to \
+                         2 people.",
                         status == Status::Personal,
                         LicenseView::Personal,
                     ))
@@ -252,7 +252,7 @@ impl Editor {
             .child(heading("Personal use", theme))
             .child(body(
                 "escribo is free for personal use, with every feature. The free license also covers students, \
-                 academics, and businesses with under $700k a year in revenue.",
+                 academics, sole proprietors, and businesses of up to 2 people.",
                 theme,
             ))
             .child(
@@ -277,8 +277,8 @@ impl Editor {
                             .text_color(theme.text)
                             .child(
                                 "I confirm I'll only use escribo as the free license allows: for personal \
-                                 use, as a student or academic, or at a business with under $700k a year in \
-                                 revenue.",
+                                 use, as a student or academic, or as a sole proprietor or business of up to 2 \
+                                 people.",
                             ),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -296,7 +296,7 @@ impl Editor {
                 "Your free trial has ended".to_string(),
                 "To keep using escribo for work, buy a license: $199 once, per machine, with no subscription. \
                  Nonprofits and charities get 50% off. If your use is covered by the free personal license \
-                 (personal projects, students and academics, businesses under $700k a year), switch to it \
+                 (personal projects, students and academics, sole proprietors, businesses of up to 2 people), switch to it \
                  instead."
                     .to_string(),
             ),
