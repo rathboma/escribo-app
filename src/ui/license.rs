@@ -228,8 +228,8 @@ impl Editor {
                     .child(heading(if forced { "Welcome to escribo" } else { "Your license" }, theme)),
             )
             .child(body(
-                "How will you use escribo? Either way you get every feature, and there's no account or \
-                 sign-up. You can change this later from the title bar.",
+                "How will you use escribo? There's no account or sign-up either way. You can change \
+                 this later from the title bar.",
                 theme,
             ))
             .child(
@@ -276,7 +276,7 @@ impl Editor {
             .gap(px(14.0))
             .child(heading("Personal use", theme))
             .child(body(
-                "escribo is free for personal use, with every feature. The free license also covers students, \
+                "escribo is free for personal use. The free license also covers students, \
                  academics, sole proprietors, and businesses of up to 2 people.",
                 theme,
             ))
@@ -350,7 +350,7 @@ impl Editor {
                 "Commercial use".to_string(),
                 format!(
                     "A commercial license is $199 once, per machine, with no subscription. Nonprofits and \
-                     charities get 50% off. Not sure yet? Try every feature free for {TRIAL_DAYS} days first. \
+                     charities get 50% off. Not sure yet? Try it free for {TRIAL_DAYS} days first. \
                      No email address needed."
                 ),
             ),

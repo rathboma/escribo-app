@@ -11,13 +11,14 @@ I really loved Skitch. In fact, the pink Skitch arrows and dumbed-down text beca
 ## Features
 
 - **Annotate** with arrows, boxes, a highlighter, text labels and emoji
+- **Arrow and label styles** — curved arrows (drag the dot in the middle to change the bend) or the classic straight wedge; labels on a solid block of colour (the default), outlined, or plain, in the bundled Inter Display or any installed font
 - **Redact** what shouldn't be readable — drag over it and those pixels are scrambled in place, not covered by an overlay
 - **Crop** to the part of the screenshot that matters
 - **Padding & fill** — add a margin around the shot, on a solid colour or gradient, or leave it transparent
 - **Aspect ratio & export size** — frame the output as 16:9, 4:3, 1:1 or 9:16 and export at ½×, 1×, 2× or any width; the choice is remembered between launches
 - **Copy to clipboard** (or copy and close the window) or save to disk
 - **Presets** — a screenshot style (aspect ratio, export size, padding, fill, watermark) saved under a name and applied in one click from the status bar
-- **Profiles** — the global kit: annotation palette, padding fills, label font, watermark branding and advanced screenshot styling (corner rounding, drop shadow, annotation size), plus the presets built on it. Switch profiles in Preferences; import or export a profile (presets included) or a set of presets as JSON to share with your team
+- **Profiles** — the global kit: annotation palette, arrow and label style, label font, padding fills, watermark branding and advanced screenshot styling (corner rounding, drop shadow, annotation size), plus the presets built on it. Switch profiles in Preferences; import or export a profile (presets included) or a set of presets as JSON to share with your team
 - **Watermark tab** — swap the escribo mark for custom text and colours, or keep the default branding
 - **Advanced tab** — fine control over screenshot corner rounding, drop shadow and default annotation size, for teams who want more than the defaults
 - Light and dark themes, and a header bar that follows the desktop's window button layout, the way GNOME's own apps do
@@ -71,10 +72,14 @@ It needs `dpkg-deb`, `rpmbuild`, and `flatpak-builder` with the flathub remote; 
 | OS | Targets |
 | --- | --- |
 | Linux | AppImage, deb, rpm and Flatpak, each on x86_64 and arm64 |
+| Windows | installer and portable `.exe`, x64 (`bin/package-windows.sh`, needs Inno Setup) |
+| macOS | universal `.dmg` (`bin/package-macos.sh`) |
 
-macOS and Windows builds are not wired up yet: gpui-ce supports both, so the
-app code is portable, but the tray, screenshot folder, clipboard and update
-code in `src/linux.rs` has only a Linux implementation so far.
+The Windows and macOS builds are unsigned for now: SmartScreen warns on
+Windows, and macOS needs right-click > Open on first launch. They are just the
+editor: the tray, Screenshots-folder watcher, single-instance handoff and
+self-update in `src/linux.rs` have only a Linux implementation so far, so on
+those platforms escribo quits when its last window closes.
 
 Artifact names are pinned (`escribo-<version>-linux-<arch>.<ext>`) because
 the website resolves a download to a release asset by matching the end of its
@@ -86,36 +91,38 @@ editing the matching `suffix` in `_data/downloads.yml` in
 
 ## Releasing
 
-Cutting a release is one command:
+Run it from GitHub: **Actions > Release > Run workflow**, and type the tag to
+create, such as `v1.0.1` (or `v1.1.0-beta.1` for a prerelease). The run tags
+the tip of the branch picked in that dialog (`main` by default), so nothing
+has to be bumped or pushed first. Pushing a `v*` tag yourself, as
+`bin/make-release.sh` does, runs the same workflow for that tag.
 
-```bash
-bin/make-release.sh   # bumps Cargo.toml and pushes a v* tag
-```
+**`release.yml`** then takes it all the way to a public GitHub release:
 
-Pushing the tag drives **`release.yml`**, which takes it all the way to a
-public GitHub release with no manual step:
+1. creates the tag and a draft release for it, with generated notes;
+2. builds natively on each OS: the **Linux AppImage** on x86_64 and arm64,
+   the **Windows** installer and portable exe, and a universal **macOS** dmg;
+3. attaches them all, plus the `latest-linux*.yml` update metadata, checks
+   every download is there and publishes the release. A tag with a suffix
+   publishes as a prerelease.
 
-1. creates a draft release for the tag, with generated notes;
-2. builds the **Linux AppImage** natively on x86_64 and arm64 runners;
-3. attaches both, plus the `latest-linux*.yml` update metadata, checks every
-   download is there and publishes the release. A tag with a suffix
-   (`v1.2.3-beta.1`) publishes as a prerelease.
+The version comes from the tag: every build runs `bin/set-version.sh` first,
+so `Cargo.toml` on `main` doesn't need to match. A tag that already exists on
+another commit stops the run, so a typo can't re-release an old commit.
 
 The website's `/download` page reads the latest published release, so a
-version is downloadable the moment step 3 finishes. The tag has to match the
-`Cargo.toml` version — `bin/make-release.sh` takes care of that — or the run
-stops before building anything.
+version is downloadable the moment step 3 finishes.
 
-**Only the AppImage ships for now.** deb, rpm and Flatpak build locally and in
-`build.yml`, but are not released yet.
+deb, rpm and Flatpak build locally and in `build.yml`, but are not released
+yet.
 
 `release-published.yml` mirrors a release to the R2 bucket
 (`download.escriboapp.com`) and publishes the GPG-signed `.deb`/`.rpm` packages
 to the apt/dnf repos at `repo.escriboapp.com`. It is manual-only for now — run
 it from the Actions tab once deb/rpm are released and its secrets exist.
 
-`build.yml` checks formatting, runs the tests and builds every Linux package on
-every PR and every push to `main`, purely as a check — it publishes nothing.
+`build.yml` checks formatting, runs the tests, builds every Linux package and
+the Windows and macOS installers on every PR and every push to `main`, purely as a check — it publishes nothing.
 
 ### Auto-update
 

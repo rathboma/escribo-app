@@ -63,3 +63,62 @@ jobs:
             dist/*.rpm
             dist/*.flatpak
           if-no-files-found: error
+
+  # Windows and macOS: the same packaging release.yml runs, unsigned.
+  build_windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Inno Setup
+        run: command -v iscc || [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build the installer and portable exe
+        run: bin/package-windows.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-build
+          path: dist/*.exe
+          if-no-files-found: error
+
+  build_macos:
+    runs-on: macos-14
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Build the universal dmg
+        run: bin/package-macos.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-build
+          path: dist/*.dmg
+          if-no-files-found: error

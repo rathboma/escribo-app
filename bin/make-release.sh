@@ -1,7 +1,10 @@
 #!/bin/bash
 
+# The usual way to release is from GitHub: Actions > Release > Run workflow,
+# with the tag to create. This script is the terminal alternative.
+#
 # Cut a release: bump Cargo.toml, then push a git tag. Pushing the tag is what
-# triggers .github/workflows/release.yml, which builds the AppImages, attaches
+# triggers .github/workflows/release.yml, which builds every download, attaches
 # them to a GitHub release and publishes it - at which point the website's
 # download page and the in-app updaters serve them. There is no manual step
 # after this script.
