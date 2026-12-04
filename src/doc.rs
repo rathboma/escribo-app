@@ -75,7 +75,7 @@ impl Tool {
             Tool::Redact => "Drag over anything that should not be readable",
             Tool::Text => "Click anywhere to add a label",
             Tool::Emoji => "Pick an emoji, then click to place it",
-            Tool::Crop => "Drag the handles, then apply",
+            Tool::Crop => "Drag the handles, then press Enter to apply",
         }
     }
 }

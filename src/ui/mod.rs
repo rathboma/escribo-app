@@ -602,9 +602,12 @@ impl Editor {
     /* --- Feedback ---------------------------------------------------------- */
 
     pub(crate) fn show_toast(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.toast = Some(message.into());
+        let message = message.into();
+        // Long enough to read: a longer message, such as an instruction, stays longer.
+        let ms = if message.len() > 40 { 5000 } else { 1800 };
+        self.toast = Some(message);
         self.toast_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(1800)).await;
+            cx.background_executor().timer(Duration::from_millis(ms)).await;
             this.update(cx, |this, cx| {
                 this.toast = None;
                 cx.notify();
@@ -670,7 +673,11 @@ impl Editor {
                     }
                     Err(err) => {
                         log::error!("clipboard write failed: {err:#}");
-                        this.show_toast("Could not copy the image", cx);
+                        if err.downcast_ref::<app::NeedWlClipboard>().is_some() {
+                            this.show_toast("Could not copy: install wl-clipboard (sudo apt install wl-clipboard)", cx);
+                        } else {
+                            this.show_toast("Could not copy the image", cx);
+                        }
                     }
                 }
             })
@@ -812,6 +819,9 @@ impl Editor {
                 }
                 _ => false,
             }
+        } else if key == "enter" && self.tool == Tool::Crop && self.crop.is_some() {
+            self.apply_crop(window, cx);
+            true
         } else if key == "delete" || key == "backspace" {
             self.delete_selection(cx);
             true
