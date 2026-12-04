@@ -7,7 +7,10 @@ use super::widgets::{
 };
 use super::{ColorPicker, ColorTarget, Editor, Field, PrefsTab, ProfileForm, any};
 use crate::doc::{Rgb, rgb};
-use crate::settings::{ADVANCED_META, FONTS, GRAD_NAMES, SOLID_NAMES, Settings, WmMode, format_advanced, plural, slug};
+use crate::settings::{
+    ADVANCED_META, ARROW_STYLES, FONTS, GRAD_NAMES, LABEL_STYLES, SOLID_NAMES, Settings, WmMode, format_advanced,
+    plural, slug,
+};
 use crate::theme::{self, Theme};
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
@@ -208,7 +211,7 @@ impl Editor {
                                     this.profile_changed(cx);
                                     let name = this.s(cx).profile().name.clone();
                                     this.show_toast(
-                                        format!("Restored the default colours, font, watermark and advanced style for “{name}”"),
+                                        format!("Restored the default colours, font, arrow and label styles, watermark and advanced style for “{name}”"),
                                         cx,
                                     );
                                 },
@@ -293,6 +296,24 @@ impl Editor {
                     .on_click(cx.listener(move |this, _, _, cx| this.set_font(id, cx)))
             })
             .collect::<Vec<_>>();
+        let arrows = ARROW_STYLES
+            .iter()
+            .enumerate()
+            .map(|(i, (style, label))| {
+                let style = *style;
+                seg_button(("arrow-style", i), *label, kit.arrow_style == style, theme)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_arrow_style(style, cx)))
+            })
+            .collect::<Vec<_>>();
+        let labels = LABEL_STYLES
+            .iter()
+            .enumerate()
+            .map(|(i, (style, label))| {
+                let style = *style;
+                seg_button(("label-style", i), *label, kit.label_style == style, theme)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_label_style(style, cx)))
+            })
+            .collect::<Vec<_>>();
         div()
             .child(title("Annotation palette", theme))
             .child(note("Six colours appear in the toolbar. The starred one is armed when a screenshot opens.", theme))
@@ -310,6 +331,12 @@ impl Editor {
                     }))
                     .child(field("font-custom", &self.inputs.font, "Or any installed font family, e.g. Inter", theme)),
             )
+            .child(title("Label style", theme).mt(px(16.0)))
+            .child(note("Outlined text, text on a solid block of colour, or plain text.", theme))
+            .child(segmented(theme).children(labels))
+            .child(title("Arrow style", theme).mt(px(16.0)))
+            .child(note("Curved arrows bend; drag the dot in the middle to change the curve.", theme))
+            .child(segmented(theme).children(arrows))
             .into_any_element()
     }
 
