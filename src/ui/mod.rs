@@ -2,6 +2,7 @@
 //! around them.
 
 mod chrome;
+mod license;
 mod popovers;
 mod prefs;
 pub mod prompt;
@@ -10,7 +11,7 @@ mod widgets;
 
 pub use stage::StageGeom;
 
-use crate::app::{self, SettingsModel, Shared, Source};
+use crate::app::{self, LicenseModel, SettingsModel, Shared, Source};
 use crate::doc::{Document, Id, Rgb, Shape, Tool, rgb};
 use crate::geom::{Rect, V2, v2};
 use crate::render;
@@ -46,6 +47,14 @@ pub enum PrefsTab {
     Advanced,
     Watermark,
     Profiles,
+}
+
+/// Which page of the license dialog is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LicenseView {
+    Choose,
+    Personal,
+    Commercial,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +125,12 @@ impl Inputs {
 pub struct Editor {
     pub(crate) focus: FocusHandle,
     pub(crate) settings: Entity<SettingsModel>,
+    pub(crate) license: Entity<LicenseModel>,
+    /// The license dialog's page when it was opened (or a page was picked);
+    /// None shows the first page while no choice has been made, else nothing.
+    pub(crate) license_view: Option<LicenseView>,
+    /// The personal-use confirmation box.
+    pub(crate) personal_ticked: bool,
     pub(crate) text: Rc<RefCell<TextEngine>>,
     pub(crate) doc: Option<Document>,
     pub(crate) loading: bool,
@@ -175,6 +190,7 @@ impl Editor {
         let shared = Shared::get(cx);
         let settings = shared.settings.clone();
         let text = shared.text.clone();
+        let license = shared.license.clone();
         let inputs = Inputs {
             preset_name: new_input(cx),
             profile_name: new_input(cx),
@@ -196,12 +212,18 @@ impl Editor {
         // desktop's window button layout.
         subs.push(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
         subs.push(cx.observe_button_layout_changed(window, |_, _, cx| cx.notify()));
+        subs.push(cx.observe_in(&license, window, |this, _, window, cx| {
+            this.license_changed(window, cx);
+        }));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let color_idx = settings.read(cx).settings.kit().default_idx;
         let mut editor = Self {
             focus,
             settings,
+            license,
+            license_view: None,
+            personal_ticked: false,
             text,
             doc: None,
             loading: false,
@@ -239,6 +261,7 @@ impl Editor {
         };
         editor.sync_inputs(cx);
         editor.track_fields(window, cx);
+        editor.license_opened(window, cx);
         editor
     }
 
@@ -737,6 +760,14 @@ impl Editor {
             return;
         }
 
+        if self.license_overlay(cx).is_some() {
+            if key == "escape" {
+                self.close_license(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+
         if key == "escape" {
             if self.color_picker.is_some() {
                 self.color_picker = None;
@@ -915,7 +946,10 @@ impl Render for Editor {
             .child(self.render_area(&theme, window, cx))
             .child(self.render_statusbar(&theme, window, cx))
             .when_some(self.prefs, |el, tab| el.child(self.render_prefs(tab, &theme, window, cx)))
-            .when(self.color_picker.is_some(), |el| el.child(self.render_color_picker(&theme, window, cx)));
+            .when(self.color_picker.is_some(), |el| el.child(self.render_color_picker(&theme, window, cx)))
+            .when_some(self.license_overlay(cx), |el, (view, forced)| {
+                el.child(self.render_license(view, forced, &theme, window, cx))
+            });
         self.window_frame(body.into_any_element(), frame, &theme, window)
     }
 }
