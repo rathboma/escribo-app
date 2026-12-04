@@ -1,3 +1,6 @@
+// No console window behind the app on Windows.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 //! escribo's entry point: one process, resident in the tray, with a window
 //! per screenshot.
 
@@ -22,6 +25,14 @@ window. A second launch hands its files to the escribo already running.
 
 Logs go to ~/.local/state/escribo/escribo.log.
 ";
+
+/// On Linux escribo stays resident in the tray, watching for screenshots.
+/// Elsewhere there is no tray yet, so it quits with its last window rather
+/// than linger with no way back in.
+#[cfg(target_os = "linux")]
+const QUIT_MODE: QuitMode = QuitMode::Explicit;
+#[cfg(not(target_os = "linux"))]
+const QUIT_MODE: QuitMode = QuitMode::LastWindowClosed;
 
 fn main() {
     // The Electron version's updater installs a new AppImage by running it
@@ -62,7 +73,7 @@ fn main() {
         return;
     }
 
-    gpui_platform::application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+    gpui_platform::application().with_assets(Assets).with_quit_mode(QUIT_MODE).run(move |cx: &mut App| {
         cx.set_app_identity(app::APP_ID, "escribo");
         if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(COOKIE_TTF)]) {
             log::warn!("could not load the Cookie font: {err:#}");

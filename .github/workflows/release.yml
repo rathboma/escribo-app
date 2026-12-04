@@ -1,71 +1,111 @@
 name: Release
 
-# Runs on a pushed v* tag (create one with bin/make-release.sh) and takes it
-# all the way to a public GitHub release:
-#   1. create a draft release for the tag, with generated notes
-#   2. build the AppImage natively on x86_64 and arm64 runners
-#   3. attach both, with their latest-linux*.yml update metadata, to the draft
-#      and publish it
+# Builds every download and publishes them as a GitHub release.
 #
-# The website's /download page and both in-app updaters (escribo's own, and
+# Start it from the Actions tab: Release > Run workflow, and type the tag to
+# create (v1.2.3, or v1.2.3-beta.1 for a prerelease). The workflow tags the
+# commit it runs on (the branch picked in that dialog, main by default), so
+# there is nothing to bump or push first. Pushing a v* tag yourself (as
+# bin/make-release.sh does) runs the same thing for that tag.
+#
+#   1. create the tag if it doesn't exist, and a draft release with notes
+#   2. build, each natively on its own runner:
+#        Linux    AppImage on x86_64 and arm64 (+ latest-linux*.yml)
+#        Windows  installer and portable .exe (x64)
+#        macOS    universal .dmg
+#   3. attach everything to the draft and publish it
+#
+# The version comes from the tag: each build runs bin/set-version.sh first,
+# so Cargo.toml on main doesn't have to match.
+#
+# Windows and macOS builds are unsigned for now: SmartScreen warns on
+# Windows, and macOS needs right-click > Open the first time.
+#
+# The website's /download page and the in-app updaters (escribo's own, and
 # electron-updater in AppImages of the Electron 1.0.0) read the latest
 # published GitHub release, so publishing is what makes a version downloadable.
-# Tags with a suffix (v1.2.3-beta.1) publish as prereleases, which none of
-# them picks up.
+# Prerelease tags publish as prereleases, which none of them picks up.
 #
-# Only the AppImage ships for now. deb, rpm and Flatpak build in build.yml,
-# and ship once the repo publish in release-published.yml is set up. macOS and
-# Windows don't build yet: src/linux.rs has no counterpart for them.
+# deb, rpm and Flatpak build in build.yml, and ship once the repo publish in
+# release-published.yml is set up.
 #
-# Every step is safe to re-run: the draft is reused, re-uploaded assets replace
-# the old ones, and publishing an already public release changes nothing.
+# Every step is safe to re-run: an existing tag and draft are reused,
+# re-uploaded assets replace the old ones, and publishing an already public
+# release changes nothing.
 
 permissions:
-  contents: write # create, upload to and publish the release
+  contents: write # create the tag, upload to and publish the release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to create and release, e.g. v1.0.1 (v1.1.0-beta.1 for a prerelease)"
+        required: true
+        type: string
   push:
     tags:
       - "v*"
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
-  TAG: ${{ github.ref_name }}
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   create_draft_release:
     runs-on: ubuntu-22.04
     outputs:
-      prerelease: ${{ steps.channel.outputs.prerelease }}
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - name: Check out Git repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
-      # The files are named for the Cargo.toml version and the app reports it
-      # to the updaters, so a tag that disagrees with it would publish files
-      # named for some other release.
-      - name: Check the tag matches Cargo.toml
+      - name: Work out the tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          if [[ "$TAG" != "v$version" ]]; then
-            echo "::error::Tag $TAG does not match Cargo.toml version $version"
+          tag="$(echo "$INPUT_TAG" | tr -d '[:space:]')"
+          [[ "$tag" == v* ]] || tag="v$tag"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]; then
+            echo "::error::'$INPUT_TAG' is not a version tag like v1.2.3 or v1.2.3-beta.1"
             exit 1
           fi
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then prerelease=false; else prerelease=true; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag (prerelease: $prerelease)"
 
-      - name: Work out the channel
-        id: channel
+      # From the Actions tab: tag the commit this run is on. A tag that
+      # already exists is reused only if it points here, so a re-run works
+      # but a typo can't silently re-release an old commit.
+      - name: Create the tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          if existing="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}")"; then
+            if [[ "$existing" != "$GITHUB_SHA" ]]; then
+              echo "::error::$TAG already exists on ${existing:0:7}, not on this run's commit ${GITHUB_SHA:0:7}. Pick a new tag."
+              exit 1
+            fi
+            echo "$TAG already points at ${GITHUB_SHA:0:7}; reusing it."
           else
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
           fi
 
       - name: Create draft release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists; reusing it."
@@ -73,7 +113,7 @@ jobs:
             gh release create "$TAG" --draft --verify-tag --generate-notes --title "$TAG"
           fi
 
-  build:
+  build_linux:
     needs: create_draft_release
     strategy:
       fail-fast: false
@@ -84,8 +124,10 @@ jobs:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Check out Git repository
+      - name: Check out the tag
         uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.create_draft_release.outputs.tag }}
 
       - name: Install build dependencies
         run: |
@@ -102,11 +144,13 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      - name: Set the version
+        run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
+
       - name: Build the AppImage
         run: bin/package-linux.sh appimage
 
       # The AppImage, plus latest-linux.yml (x86_64) or latest-linux-arm64.yml.
-      # The publish job attaches them, so only it needs the release token.
       - name: Keep the files for the publish job
         uses: actions/upload-artifact@v6
         with:
@@ -116,9 +160,76 @@ jobs:
             dist/latest-linux*.yml
           if-no-files-found: error
 
+  build_windows:
+    needs: create_draft_release
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.create_draft_release.outputs.tag }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Inno Setup
+        run: command -v iscc || [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
+
+      - name: Set the version
+        run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
+
+      - name: Build the installer and portable exe
+        run: bin/package-windows.sh
+
+      - name: Keep the files for the publish job
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-windows
+          path: dist/escribo-*-windows-*.exe
+          if-no-files-found: error
+
+  build_macos:
+    needs: create_draft_release
+    runs-on: macos-14
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.create_draft_release.outputs.tag }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set the version
+        run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
+
+      - name: Build the universal dmg
+        run: bin/package-macos.sh
+
+      - name: Keep the files for the publish job
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-macos
+          path: dist/escribo-*-mac-universal.dmg
+          if-no-files-found: error
+
   publish_release:
-    needs: [create_draft_release, build]
+    needs: [create_draft_release, build_linux, build_windows, build_macos]
     runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ needs.create_draft_release.outputs.tag }}
+      VERSION: ${{ needs.create_draft_release.outputs.version }}
     steps:
       - name: Check out Git repository
         uses: actions/checkout@v5
@@ -140,10 +251,12 @@ jobs:
         run: |
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           echo "$assets"
-          version="${TAG#v}"
           for name in \
-            "escribo-$version-linux-x86_64.AppImage" \
-            "escribo-$version-linux-arm64.AppImage" \
+            "escribo-$VERSION-linux-x86_64.AppImage" \
+            "escribo-$VERSION-linux-arm64.AppImage" \
+            "escribo-$VERSION-windows-installer.exe" \
+            "escribo-$VERSION-windows-portable.exe" \
+            "escribo-$VERSION-mac-universal.dmg" \
             latest-linux.yml \
             latest-linux-arm64.yml
           do
