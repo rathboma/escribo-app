@@ -84,24 +84,29 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "Releasing $tag (prerelease: $prerelease)"
 
-      # From the Actions tab: tag the commit this run is on. A tag that
-      # already exists is reused only if it points here, so a re-run works
-      # but a typo can't silently re-release an old commit.
+      # From the Actions tab: tag the commit this run is on. An existing tag
+      # is reused if it points here (a re-run). One on another commit is moved
+      # only while its release is unpublished, so a failed release can be run
+      # again after a fix, but a published version is never re-tagged.
       - name: Create the tag
         if: github.event_name == 'workflow_dispatch'
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           if existing="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}")"; then
-            if [[ "$existing" != "$GITHUB_SHA" ]]; then
-              echo "::error::$TAG already exists on ${existing:0:7}, not on this run's commit ${GITHUB_SHA:0:7}. Pick a new tag."
+            if [[ "$existing" == "$GITHUB_SHA" ]]; then
+              echo "$TAG already points at ${GITHUB_SHA:0:7}; reusing it."
+              exit 0
+            fi
+            draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+            if [[ "$draft" == "false" ]]; then
+              echo "::error::$TAG is already published (on ${existing:0:7}). Pick a new tag."
               exit 1
             fi
-            echo "$TAG already points at ${GITHUB_SHA:0:7}; reusing it."
-          else
-            git tag "$TAG" "$GITHUB_SHA"
-            git push origin "refs/tags/$TAG"
+            echo "Moving unpublished $TAG from ${existing:0:7} to ${GITHUB_SHA:0:7}."
           fi
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$TAG"
 
       - name: Create draft release
         env:
@@ -196,7 +201,7 @@ jobs:
 
   build_macos:
     needs: create_draft_release
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Check out the tag
         uses: actions/checkout@v5
