@@ -54,7 +54,7 @@ The app lives in the system tray. The tray menu lists the five newest screenshot
 
 The tray uses the StatusNotifierItem protocol: KDE, Xfce, Cinnamon and most others show it out of the box; stock GNOME needs the AppIndicator extension. Without a tray escribo still stays running, so screenshots keep opening windows. Copying images on Wayland uses `wl-copy` (from `wl-clipboard`) when it is installed.
 
-Settings live in `~/.config/escribo/settings.json`, and the tray's auto-open choice in `app.json` beside it — the same files the Electron version wrote, so profiles, presets and that choice carry over.
+Settings live in `~/.config/escribo/settings.json`, and the tray's auto-open choice in `app.json` beside it — the same files the Electron version wrote, so profiles, presets and that choice carry over. The first-run choice of personal or commercial use, and the 30-day trial's start date, are kept in `license.json` in the same folder.
 
 ### Packaging
 

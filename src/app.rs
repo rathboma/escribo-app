@@ -2,6 +2,7 @@
 //! platform: opening windows, reading images, the clipboard and dialogs.
 
 use crate::doc::Shot;
+use crate::license::{self, License, Status};
 use crate::settings::Settings;
 use crate::text::TextEngine;
 use crate::ui::Editor;
@@ -55,8 +56,30 @@ impl SettingsModel {
     }
 }
 
+/// The license choice shared by every window; saved the moment it changes.
+pub struct LicenseModel {
+    pub license: License,
+    /// The trial-ended reminder opens once per run, not in every window.
+    pub ended_notice_shown: bool,
+}
+
+impl LicenseModel {
+    pub fn status(&self) -> Status {
+        self.license.status(license::now())
+    }
+
+    pub fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut License)) {
+        f(&mut self.license);
+        if let Err(err) = self.license.save() {
+            log::warn!("could not save the license choice: {err}");
+        }
+        cx.notify();
+    }
+}
+
 pub struct Shared {
     pub settings: Entity<SettingsModel>,
+    pub license: Entity<LicenseModel>,
     /// Text engine for on-screen bitmaps, used on the main thread only.
     pub text: Rc<RefCell<TextEngine>>,
 }
@@ -66,7 +89,8 @@ impl Global for Shared {}
 impl Shared {
     pub fn init(cx: &mut App) {
         let settings = cx.new(|_| SettingsModel { settings: Settings::load(), save: None });
-        cx.set_global(Shared { settings, text: Rc::new(RefCell::new(TextEngine::new())) });
+        let license = cx.new(|_| LicenseModel { license: License::load(), ended_notice_shown: false });
+        cx.set_global(Shared { settings, license, text: Rc::new(RefCell::new(TextEngine::new())) });
     }
 
     pub fn get(cx: &App) -> &Shared {

@@ -1,0 +1,206 @@
+//! How this copy of escribo is licensed: the personal-or-commercial choice
+//! made on first run, and the commercial trial's clock.
+//!
+//! Everything is kept locally in `license.json` beside settings.json. The
+//! trial needs no account or email, so its start date is simply recorded
+//! here the moment it is started.
+//!
+//! There is no license-key activation yet. `License::key` is the hook for
+//! it: once keys exist, entering and validating one should set that field,
+//! and `Status::Licensed` follows from it.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Where "Buy a license" goes.
+pub const PRICING_URL: &str = "https://escriboapp.com/#pricing";
+/// How long the commercial trial lasts.
+pub const TRIAL_DAYS: u64 = 30;
+const DAY_SECS: u64 = 24 * 60 * 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Use {
+    Personal,
+    Commercial,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct License {
+    /// The use chosen on first run, set only once it is committed to: the
+    /// personal-use box ticked, or the trial started.
+    pub choice: Option<Use>,
+    /// When the personal-use confirmation was ticked (unix seconds).
+    pub personal_confirmed_at: Option<u64>,
+    /// When the commercial trial started (unix seconds). Kept when switching
+    /// to personal use, so the trial cannot be restarted by switching back.
+    pub trial_started_at: Option<u64>,
+    /// A commercial license key. Nothing sets it yet: see the module docs.
+    pub key: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Nothing chosen yet: the first-run choice must be shown.
+    Unchosen,
+    /// Free personal use, confirmed.
+    Personal,
+    /// A commercial trial with this many days left (at least 1).
+    Trial { days_left: u64 },
+    /// The commercial trial has run out.
+    TrialEnded,
+    /// A commercial license.
+    Licensed,
+}
+
+impl Status {
+    /// The label the title bar shows, if any.
+    pub fn badge(self) -> Option<String> {
+        match self {
+            Status::Personal => Some("Personal use only".into()),
+            Status::Trial { days_left } => {
+                Some(format!("Trial · {days_left} day{} left", crate::settings::plural(days_left as usize)))
+            }
+            Status::TrialEnded => Some("Trial ended".into()),
+            Status::Unchosen | Status::Licensed => None,
+        }
+    }
+}
+
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+impl License {
+    pub fn status(&self, now: u64) -> Status {
+        if self.key.as_deref().is_some_and(|k| !k.trim().is_empty()) {
+            return Status::Licensed;
+        }
+        match self.choice {
+            Some(Use::Personal) if self.personal_confirmed_at.is_some() => Status::Personal,
+            Some(Use::Commercial) => match self.trial_started_at {
+                Some(start) => {
+                    // A clock set backwards counts as no time gone by.
+                    let days_used = now.saturating_sub(start) / DAY_SECS;
+                    if days_used >= TRIAL_DAYS {
+                        Status::TrialEnded
+                    } else {
+                        Status::Trial { days_left: TRIAL_DAYS - days_used }
+                    }
+                }
+                None => Status::Unchosen,
+            },
+            _ => Status::Unchosen,
+        }
+    }
+
+    pub fn choose_personal(&mut self, now: u64) {
+        self.choice = Some(Use::Personal);
+        self.personal_confirmed_at = Some(now);
+    }
+
+    /// Starts the trial, or picks up the one already started: switching to
+    /// personal use and back never resets the clock.
+    pub fn start_trial(&mut self, now: u64) {
+        self.choice = Some(Use::Commercial);
+        self.trial_started_at.get_or_insert(now);
+    }
+
+    /// Whether a trial was ever started (so the button says "Resume").
+    pub fn trial_used(&self) -> bool {
+        self.trial_started_at.is_some()
+    }
+
+    /* --- Disk -------------------------------------------------------------- */
+
+    pub fn path() -> Option<PathBuf> {
+        crate::settings::Settings::path().map(|p| p.with_file_name("license.json"))
+    }
+
+    pub fn load() -> Self {
+        Self::path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes through a temporary file, as settings.json is.
+    pub fn save(&self) -> std::io::Result<()> {
+        let Some(path) = Self::path() else {
+            return Ok(());
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, &path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T0: u64 = 1_800_000_000;
+
+    #[test]
+    fn starts_unchosen() {
+        assert_eq!(License::default().status(T0), Status::Unchosen);
+    }
+
+    #[test]
+    fn personal_needs_the_confirmation() {
+        let mut l = License { choice: Some(Use::Personal), ..Default::default() };
+        assert_eq!(l.status(T0), Status::Unchosen);
+        l.choose_personal(T0);
+        assert_eq!(l.status(T0), Status::Personal);
+        assert_eq!(l.status(T0).badge().as_deref(), Some("Personal use only"));
+    }
+
+    #[test]
+    fn trial_counts_down_and_ends() {
+        let mut l = License::default();
+        l.start_trial(T0);
+        assert_eq!(l.status(T0), Status::Trial { days_left: 30 });
+        assert_eq!(l.status(T0 + DAY_SECS - 1), Status::Trial { days_left: 30 });
+        assert_eq!(l.status(T0 + 29 * DAY_SECS), Status::Trial { days_left: 1 });
+        assert_eq!(l.status(T0 + 29 * DAY_SECS).badge().as_deref(), Some("Trial · 1 day left"));
+        assert_eq!(l.status(T0 + 30 * DAY_SECS), Status::TrialEnded);
+        // A clock set back before the start is no time used.
+        assert_eq!(l.status(T0 - 5 * DAY_SECS), Status::Trial { days_left: 30 });
+    }
+
+    #[test]
+    fn switching_back_does_not_restart_the_trial() {
+        let mut l = License::default();
+        l.start_trial(T0);
+        l.choose_personal(T0 + 40 * DAY_SECS);
+        assert_eq!(l.status(T0 + 40 * DAY_SECS), Status::Personal);
+        l.start_trial(T0 + 41 * DAY_SECS);
+        assert_eq!(l.status(T0 + 41 * DAY_SECS), Status::TrialEnded);
+        assert!(l.trial_used());
+    }
+
+    #[test]
+    fn a_key_wins() {
+        let l = License { key: Some("ABC".into()), ..Default::default() };
+        assert_eq!(l.status(T0), Status::Licensed);
+        assert_eq!(l.status(T0).badge(), None);
+    }
+
+    #[test]
+    fn round_trips_through_json() {
+        let mut l = License::default();
+        l.start_trial(T0);
+        let text = serde_json::to_string(&l).unwrap();
+        assert!(text.contains("\"choice\":\"commercial\""));
+        assert!(text.contains("\"trialStartedAt\""));
+        assert_eq!(serde_json::from_str::<License>(&text).unwrap(), l);
+        // Unknown or missing fields never fail the load.
+        assert_eq!(serde_json::from_str::<License>("{\"other\":1}").unwrap(), License::default());
+    }
+}

@@ -46,6 +46,7 @@ icons! {
     "duplicate" => r#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="black"><path d="M4 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H6zM2 5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1h1v1a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1v1H2z"/></svg>"#,
     "tab-backdrop" => r#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="1.5"><rect x="1.9" y="1.9" width="12.2" height="12.2" rx="2.4"/><rect x="4.7" y="4.7" width="6.6" height="6.6" rx="1.2"/></svg>"#,
     "tab-advanced" => r#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="1.5"><path d="M8 1v2.2M8 12.8V15M15 8h-2.2M3.2 8H1M12.6 3.4l-1.55 1.55M4.95 11.05 3.4 12.6M12.6 12.6l-1.55-1.55M4.95 4.95 3.4 3.4" stroke-linecap="round"/><circle cx="8" cy="8" r="3"/></svg>"#,
+    "check" => r#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.4l3 3 6-6.8"/></svg>"#,
     "tab-watermark" => r#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="1.5"><rect x="1.9" y="4.4" width="12.2" height="7.2" rx="1.6"/><circle cx="5" cy="8" r="1.3" fill="black" stroke="none"/><path d="M8.1 9.6h4" stroke-linecap="round"/></svg>"#,
 }
 

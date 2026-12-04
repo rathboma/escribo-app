@@ -205,6 +205,11 @@ impl Editor {
             Some(d) => (d.name.clone(), Some(format!("{} × {}", d.shot.width, d.shot.height))),
             None => ("No image".to_string(), None),
         };
+        let status = self.license_status(cx);
+        let badge = status.badge().map(|text| {
+            let color = if status == crate::license::Status::TrialEnded { theme.danger } else { theme.accent };
+            (text, color)
+        });
         let maximized = window.is_maximized();
         let controls = |side: &[Option<WindowButton>; gpui::MAX_BUTTONS_PER_SIDE]| {
             side.iter().flatten().map(|&b| window_control(b, maximized, theme)).collect::<Vec<_>>()
@@ -271,14 +276,46 @@ impl Editor {
                             .text_ellipsis()
                             .child(title),
                     )
-                    .when_some(subtitle, |d, s| {
+                    .when(subtitle.is_some() || badge.is_some(), |d| {
                         d.child(
                             div()
-                                .text_size(px(12.0))
-                                .line_height(px(15.0))
-                                .text_color(theme.muted)
-                                .whitespace_nowrap()
-                                .child(s),
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .when_some(subtitle, |d, s| {
+                                    d.child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .line_height(px(15.0))
+                                            .text_color(theme.muted)
+                                            .whitespace_nowrap()
+                                            .child(s),
+                                    )
+                                })
+                                .when_some(badge, |d, (text, color)| {
+                                    // The license badge: click it to see the
+                                    // license, buy one or change the choice.
+                                    d.child(
+                                        div()
+                                            .id("license-badge")
+                                            .h(px(15.0))
+                                            .px(px(6.0))
+                                            .flex()
+                                            .items_center()
+                                            .rounded(px(4.0))
+                                            .bg(theme::with_alpha(color, 0.14))
+                                            .text_size(px(10.5))
+                                            .font_weight(FontWeight(650.0))
+                                            .text_color(color)
+                                            .whitespace_nowrap()
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(theme::with_alpha(color, 0.24)))
+                                            .child(text)
+                                            .tooltip_text("Your license: buy one or change it")
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(|this, _, _, cx| this.open_license(cx))),
+                                    )
+                                }),
                         )
                     }),
             )
