@@ -15,6 +15,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Where "Buy a license" goes.
 pub const PRICING_URL: &str = "https://escriboapp.com/buy/";
+/// Whether commercial licenses can be bought yet. While false, the license
+/// dialog says they are coming soon and offers no "Buy" or "Paste license
+/// key"; the trial and the personal license work as normal.
+pub const ON_SALE: bool = false;
 /// How long the commercial trial lasts.
 pub const TRIAL_DAYS: u64 = 30;
 const DAY_SECS: u64 = 24 * 60 * 60;

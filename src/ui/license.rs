@@ -3,7 +3,7 @@
 
 use super::widgets::{button, icon, mark, primary_button};
 use super::{Editor, LicenseView};
-use crate::license::{PRICING_URL, Status, TRIAL_DAYS};
+use crate::license::{ON_SALE, PRICING_URL, Status, TRIAL_DAYS};
 use crate::theme::{self, Theme};
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -248,7 +248,7 @@ impl Editor {
                     .child(card(
                         "license-commercial",
                         "Commercial",
-                        "$199 once, per machine",
+                        if ON_SALE { "$199 once, per machine" } else { "$199 per machine · coming soon" },
                         "For work at larger businesses. Try it free for 30 days, no email needed. Nonprofits \
                          get 50% off.",
                         commercial_current,
@@ -332,6 +332,26 @@ impl Editor {
                 .into_any_element();
         }
         let (title, text) = match status {
+            Status::TrialEnded if !ON_SALE => (
+                "Your free trial has ended".to_string(),
+                "Commercial licenses ($199 once, per machine) go on sale soon. If your use is covered by the \
+                 free personal license (personal projects, students and academics, sole proprietors, \
+                 businesses of up to 2 people), switch to it."
+                    .to_string(),
+            ),
+            Status::Trial { days_left } if !ON_SALE => (
+                format!("Commercial trial: {days_left} day{} left", crate::settings::plural(days_left as usize)),
+                "Commercial licenses go on sale soon: $199 once, per machine, with no subscription. \
+                 Nonprofits and charities will get 50% off."
+                    .to_string(),
+            ),
+            _ if !ON_SALE => (
+                "Commercial use".to_string(),
+                format!(
+                    "Commercial licenses go on sale soon: $199 once, per machine, with no subscription. \
+                     Until then, try every feature free for {TRIAL_DAYS} days. No email address needed."
+                ),
+            ),
             Status::TrialEnded => (
                 "Your free trial has ended".to_string(),
                 "To keep using escribo for work, buy a license: $199 once, per machine, with no subscription. \
@@ -361,7 +381,9 @@ impl Editor {
             .gap(px(14.0))
             .child(heading(title, theme))
             .child(body(text, theme))
-            .child(body("Already bought a license? Copy your key, then click Paste license key.", theme))
+            .when(ON_SALE, |d| {
+                d.child(body("Already bought a license? Copy your key, then click Paste license key.", theme))
+            })
             .when_some(self.license_key_error, |d, message| {
                 d.child(
                     div()
@@ -404,7 +426,9 @@ impl Editor {
             }
             LicenseView::Personal => {
                 start.push(back.into_any_element());
-                end.push(buy("Buy a license", false).into_any_element());
+                if ON_SALE {
+                    end.push(buy("Buy a license", false).into_any_element());
+                }
                 let ticked = self.personal_ticked;
                 end.push(
                     primary_button("license-continue", "Continue", theme)
@@ -420,7 +444,7 @@ impl Editor {
             }
             LicenseView::Commercial => {
                 start.push(back.into_any_element());
-                if status != Status::Licensed {
+                if ON_SALE && status != Status::Licensed {
                     start.push(
                         button("license-paste", "Paste license key", theme)
                             .on_click(cx.listener(|this, _, _, cx| this.paste_license_key(cx)))
@@ -443,10 +467,14 @@ impl Editor {
                                 )
                                 .into_any_element(),
                         );
-                        end.push(buy("Buy license", true).into_any_element());
+                        if ON_SALE {
+                            end.push(buy("Buy license", true).into_any_element());
+                        }
                     }
                     Status::Trial { .. } => {
-                        end.push(buy("Buy license", false).into_any_element());
+                        if ON_SALE {
+                            end.push(buy("Buy license", false).into_any_element());
+                        }
                         end.push(
                             primary_button("license-trial", "Continue trial", theme)
                                 .on_click(cx.listener(|this, _, _, cx| this.close_license(cx)))
@@ -454,7 +482,9 @@ impl Editor {
                         );
                     }
                     _ => {
-                        end.push(buy("Buy license", false).into_any_element());
+                        if ON_SALE {
+                            end.push(buy("Buy license", false).into_any_element());
+                        }
                         // Coming back from personal use picks the old trial
                         // up where it was rather than starting a new one.
                         let label = if self.license.read(cx).license.trial_used() {
