@@ -6,7 +6,7 @@
 
 use escribo::app::{self, Shared, Source};
 use escribo::assets::Assets;
-use escribo::text::COOKIE_TTF;
+use escribo::text::{COOKIE_TTF, INTER_DISPLAY_BOLD_TTF};
 use gpui::{App, QuitMode};
 use gpui_ce_elements::editable_text::actions::{DEFAULT_INPUT_CONTEXT, default_bindings};
 use std::borrow::Cow;
@@ -75,8 +75,10 @@ fn main() {
 
     gpui_platform::application().with_assets(Assets).with_quit_mode(QUIT_MODE).run(move |cx: &mut App| {
         cx.set_app_identity(app::APP_ID, "escribo");
-        if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(COOKIE_TTF)]) {
-            log::warn!("could not load the Cookie font: {err:#}");
+        if let Err(err) =
+            cx.text_system().add_fonts(vec![Cow::Borrowed(COOKIE_TTF), Cow::Borrowed(INTER_DISPLAY_BOLD_TTF)])
+        {
+            log::warn!("could not load the bundled fonts: {err:#}");
         }
         cx.bind_keys(default_bindings().as_keybindings(Some(DEFAULT_INPUT_CONTEXT)));
         cx.set_prompt_builder(escribo::ui::prompt::build);

@@ -434,8 +434,7 @@ impl Editor {
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 0u8.hash(&mut h);
                 label_key(l, &mut h);
-                let u = l.unit * l.scale;
-                (TextEngine::label_transform(l), l.frame(size), 8.0 * u, h)
+                (TextEngine::label_transform(l), l.frame(size), TextEngine::label_overhang(l) * l.scale, h)
             }
             Shape::Emoji(e) => {
                 let size = text.emoji_size(e);
@@ -575,6 +574,17 @@ impl Editor {
                 if let Shape::Arrow(arrow) = &a.shape {
                     let tip = arrow.head + (arrow.head - arrow.tail) * (1.0 / arrow.length().max(1.0)) * (6.0 / g.k);
                     paint_handle_circle(g.to_screen(tip), 6.0, gpui::rgb(0x2E7DFF), gpui::rgb(0xffffff), window);
+                }
+            }
+            if c.arrow_bend {
+                if let Shape::Arrow(arrow) = &a.shape {
+                    paint_handle_circle(
+                        g.to_screen(arrow.bend_handle()),
+                        5.0,
+                        gpui::rgb(0xffffff),
+                        gpui::rgb(0x2E7DFF),
+                        window,
+                    );
                 }
             }
         }
@@ -724,6 +734,8 @@ impl Editor {
         let color = self.color(cx);
         let adv = self.s(cx).kit().advanced;
         let font = self.s(cx).kit().font.clone();
+        let arrow_style = self.s(cx).kit().arrow_style;
+        let label_style = self.s(cx).kit().label_style;
         if self.tool == Tool::Select {
             if let Some((id, handle, start, frame)) = self.handle_at(ev.position, &g) {
                 self.drag = Some(Drag::Handle { id, handle, start, frame });
@@ -783,6 +795,7 @@ impl Editor {
                     unit: u,
                     color,
                     font,
+                    style: label_style,
                     text: "text".into(),
                 }));
                 self.selection = vec![id];
@@ -816,7 +829,7 @@ impl Editor {
             Tool::Arrow => {
                 // A click without a drag places a default arrow pointing at
                 // the click; a drag draws from the press to the pointer.
-                let id = doc.add(Shape::Arrow(Arrow { tail: p - v2(40.0 * u, 0.0), head: p, unit: u, color }));
+                let id = doc.add(Shape::Arrow(Arrow::new(p - v2(40.0 * u, 0.0), p, u, color, arrow_style)));
                 self.drag = Some(Drag::Draw { id, origin: p, moved: false });
             }
             Tool::Crop => {}
@@ -842,6 +855,13 @@ impl Editor {
                 let tip = arrow.head + (arrow.head - arrow.tail) * (1.0 / arrow.length().max(1.0)) * (6.0 / g.k);
                 if near(g.to_screen(tip), 9.0) {
                     return Some((a.id, Handle::ArrowHead, a.shape.clone(), f));
+                }
+            }
+        }
+        if c.arrow_bend {
+            if let Shape::Arrow(arrow) = &a.shape {
+                if near(g.to_screen(arrow.bend_handle()), 9.0) {
+                    return Some((a.id, Handle::ArrowBend, a.shape.clone(), f));
                 }
             }
         }
@@ -903,6 +923,7 @@ impl Editor {
                         Shape::Arrow(arrow) if moved => {
                             arrow.tail = origin;
                             arrow.head = p;
+                            arrow.reset_bend();
                         }
                         _ => {}
                     }
@@ -1079,7 +1100,7 @@ impl Editor {
         }
         if let Some((_, handle, _, f)) = self.handle_at(pos, g) {
             return Some(match handle {
-                Handle::Rotate | Handle::ArrowHead => CursorStyle::PointingHand,
+                Handle::Rotate | Handle::ArrowHead | Handle::ArrowBend => CursorStyle::PointingHand,
                 Handle::Side(_) => CursorStyle::ResizeLeftRight,
                 Handle::Corner(i) => {
                     // Pick the diagonal cursor closest to the rotated corner.
@@ -1570,6 +1591,7 @@ fn to_image_inverse(t: &Affine) -> Affine {
 fn label_key(l: &Label, h: &mut impl Hasher) {
     l.text.hash(h);
     l.font.hash(h);
+    l.style.hash(h);
     l.color.hash(h);
     for v in [l.width, l.font_size, l.unit, l.scale, l.angle] {
         v.to_bits().hash(h);
@@ -1607,12 +1629,20 @@ fn stroke_builder(width: f32, round: bool) -> PathBuilder {
 
 fn paint_arrow(arrow: &Arrow, t: &Affine, window: &mut Window) {
     let poly = crate::geom::Path::polygon(&arrow.outline());
+    let w = arrow.stroke_width() * t.scale_factor();
+    let rim = |window: &mut Window| {
+        if let Some(p) = build_path(&poly, t, stroke_builder(w, true)) {
+            window.paint_path(p, gpui::rgb(0xffffff));
+        }
+    };
+    if arrow.rim_under() {
+        rim(window);
+    }
     if let Some(p) = build_path(&poly, t, PathBuilder::fill()) {
         window.paint_path(p, theme::from_rgb(arrow.color));
     }
-    let w = arrow.stroke_width() * t.scale_factor();
-    if let Some(p) = build_path(&poly, t, stroke_builder(w, true)) {
-        window.paint_path(p, gpui::rgb(0xffffff));
+    if !arrow.rim_under() {
+        rim(window);
     }
 }
 

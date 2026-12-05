@@ -7,7 +7,7 @@
 //! paths (so the outline is a real stroke); colour glyphs — emoji — are
 //! rasterised by swash at the size they will show and drawn as images.
 
-use crate::doc::{Emoji, Label, Measure, Rgb};
+use crate::doc::{Emoji, Label, LabelStyle, Measure, Rgb};
 use crate::geom::{Affine, V2, v2};
 use crate::raster;
 use parley::fontique::Blob;
@@ -22,6 +22,9 @@ use swash::zeno::{self, PathData as _};
 use tiny_skia::{FillRule, Paint, Pixmap, PixmapPaint, Stroke};
 
 pub const COOKIE_TTF: &[u8] = include_bytes!("../assets/fonts/Cookie-Regular.ttf");
+/// The default label font, bundled so labels look the same on every machine.
+/// SIL Open Font License; see assets/fonts/Inter-LICENSE.txt.
+pub const INTER_DISPLAY_BOLD_TTF: &[u8] = include_bytes!("../assets/fonts/InterDisplay-Bold.ttf");
 
 /// fabric's line height (1.16) times its font-size multiplier (1.13).
 const LABEL_LINE_HEIGHT: f32 = 1.16 * 1.13;
@@ -88,6 +91,7 @@ impl TextEngine {
     pub fn new() -> Self {
         let mut fonts = FontContext::new();
         fonts.collection.register_fonts(Blob::new(Rc::new(COOKIE_TTF)), None);
+        fonts.collection.register_fonts(Blob::new(Rc::new(INTER_DISPLAY_BOLD_TTF)), None);
         Self {
             fonts,
             layouts: LayoutContext::new(),
@@ -149,7 +153,8 @@ impl TextEngine {
 
     pub fn label_layout(&mut self, l: &Label) -> Rc<TextLayout> {
         let family = crate::settings::font_css(&l.font);
-        self.layout(&l.text, &family, l.font_size, 900, Some(l.width), LABEL_LINE_HEIGHT)
+        let weight = crate::settings::font_weight(&l.font);
+        self.layout(&l.text, &family, l.font_size, weight, Some(l.width), LABEL_LINE_HEIGHT)
     }
 
     pub fn emoji_layout(&mut self, e: &Emoji) -> Rc<TextLayout> {
@@ -161,14 +166,38 @@ impl TextEngine {
         self.layout(text, family, size, weight, None, 1.0).layout.width()
     }
 
-    /// The paint a label is drawn with: white outline, soft shadow, fill.
+    /// The paint a label's text is drawn with, by its style: white outline,
+    /// soft shadow and fill; a light or dark fill that reads on the solid
+    /// block; or the fill alone.
     pub fn label_paint(l: &Label) -> TextPaint {
         let u = l.unit;
-        TextPaint {
-            fill: l.color,
-            fill_alpha: 1.0,
-            stroke: Some((Rgb::WHITE, 2.0 * u)),
-            shadow: Some(([0, 0, 0, 77], 2.0 * u, v2(2.0 * u, 2.0 * u))),
+        match l.style {
+            LabelStyle::Outline => TextPaint {
+                fill: l.color,
+                fill_alpha: 1.0,
+                stroke: Some((Rgb::WHITE, 2.0 * u)),
+                shadow: Some(([0, 0, 0, 77], 2.0 * u, v2(2.0 * u, 2.0 * u))),
+            },
+            LabelStyle::Solid => TextPaint { fill: on_color(l.color), fill_alpha: 1.0, stroke: None, shadow: None },
+            LabelStyle::Plain => TextPaint { fill: l.color, fill_alpha: 1.0, stroke: None, shadow: None },
+        }
+    }
+
+    /// The rounded block behind a Solid label, in the label's own frame
+    /// (unscaled), and its corner radius. It hugs the text's longest line
+    /// rather than the wrap width.
+    pub fn solid_block(l: &Label, layout: &TextLayout) -> (crate::geom::Rect, f32) {
+        let fs = l.font_size;
+        let w = layout.layout.width().max(fs * 0.5);
+        let (px, py) = (fs * 0.42, fs * 0.16);
+        (crate::geom::Rect::new(-px, -py, w + px * 2.0, layout.size.y + py * 2.0), fs * 0.32)
+    }
+
+    /// How far a label's drawing can reach past its laid-out box, unscaled.
+    pub fn label_overhang(l: &Label) -> f32 {
+        match l.style {
+            LabelStyle::Solid => (l.font_size * 0.42).max(8.0 * l.unit),
+            _ => 8.0 * l.unit,
         }
     }
 
@@ -191,6 +220,21 @@ impl TextEngine {
     pub fn draw_label(&mut self, target: &mut Pixmap, l: &Label, to_target: Affine) {
         let layout = self.label_layout(l);
         let t = Self::label_transform(l).then(to_target);
+        if l.style == LabelStyle::Solid {
+            let (r, radius) = Self::solid_block(l, &layout);
+            let path = crate::geom::Path::round_rect(r.w, r.h, radius)
+                .transformed(&Affine::translate(r.center()).then(t))
+                .to_skia();
+            if let Some(path) = path {
+                target.fill_path(
+                    &path,
+                    &solid(l.color, 1.0),
+                    FillRule::Winding,
+                    tiny_skia::Transform::identity(),
+                    None,
+                );
+            }
+        }
         self.draw_text(target, &layout, t, &Self::label_paint(l));
     }
 
@@ -506,6 +550,13 @@ fn is_emoji_presentation(c: char) -> bool {
         | 0x1F93C..=0x1F945 | 0x1F947..=0x1F9FF | 0x1FA70..=0x1FAFF)
 }
 
+/// Text that reads on a block of `bg`: near-black on light colours, white on
+/// the rest.
+pub fn on_color(bg: Rgb) -> Rgb {
+    let lum = 0.2126 * bg.r as f32 + 0.7152 * bg.g as f32 + 0.0722 * bg.b as f32;
+    if lum > 160.0 { Rgb::new(0x15, 0x15, 0x1A) } else { Rgb::WHITE }
+}
+
 /// Exposed for the caret: the families a label is laid out in.
 pub fn label_family(l: &Label) -> String {
     crate::settings::font_css(&l.font)
@@ -526,6 +577,7 @@ mod tests {
             unit: 1.0,
             color: BRAND,
             font: "system".into(),
+            style: LabelStyle::Outline,
             text: text.into(),
         }
     }
@@ -545,7 +597,10 @@ mod tests {
         let mut pm = Pixmap::new(300, 80).unwrap();
         t.draw_label(&mut pm, &label("Hello"), Affine::IDENTITY);
         let pink = pm.pixels().iter().filter(|p| p.alpha() == 255 && p.red() > 200 && p.green() < 60).count();
-        let white = pm.pixels().iter().filter(|p| p.alpha() == 255 && p.red() > 240 && p.green() > 240).count();
+        // The outline is thin, and how many of its pixels come out fully
+        // opaque depends on the system font's hinting (macOS's rasterises
+        // softer than Linux's), so count the near-opaque ones too.
+        let white = pm.pixels().iter().filter(|p| p.alpha() >= 200 && p.red() > 230 && p.green() > 230).count();
         let soft = pm.pixels().iter().filter(|p| p.alpha() > 0 && p.alpha() < 120).count();
         assert!(pink > 50, "fill drawn: {pink}");
         assert!(white > 20, "outline drawn: {white}");

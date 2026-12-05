@@ -497,7 +497,7 @@ impl Editor {
     }
 
     pub(crate) fn set_font(&mut self, id: &str, cx: &mut Context<Self>) {
-        let id = if id.trim().is_empty() { "system".to_string() } else { id.to_string() };
+        let id = if id.trim().is_empty() { settings::DEFAULT_FONT.to_string() } else { id.to_string() };
         self.update_settings(cx, |s| s.kit_mut().font = id.clone());
         // Like the swatches: a selected label takes the new font straight away.
         if let Some(doc) = &mut self.doc {
@@ -517,6 +517,48 @@ impl Editor {
         cx.notify();
     }
 
+    pub(crate) fn set_arrow_style(&mut self, style: crate::doc::ArrowStyle, cx: &mut Context<Self>) {
+        self.update_settings(cx, |s| s.kit_mut().arrow_style = style);
+        // Like the font: a selected arrow takes the new style straight away.
+        self.restyle_selection(cx, |shape| match shape {
+            Shape::Arrow(a) if a.style != style => {
+                a.style = style;
+                if style == crate::doc::ArrowStyle::Curved && a.bend == 0.0 {
+                    a.reset_bend();
+                }
+                true
+            }
+            _ => false,
+        });
+    }
+
+    pub(crate) fn set_label_style(&mut self, style: crate::doc::LabelStyle, cx: &mut Context<Self>) {
+        self.update_settings(cx, |s| s.kit_mut().label_style = style);
+        self.restyle_selection(cx, |shape| match shape {
+            Shape::Text(l) if l.style != style => {
+                l.style = style;
+                true
+            }
+            _ => false,
+        });
+    }
+
+    /// Applies `f` to every selected annotation, as one undo step.
+    fn restyle_selection(&mut self, cx: &mut Context<Self>, mut f: impl FnMut(&mut Shape) -> bool) {
+        if let Some(doc) = &mut self.doc {
+            let mut changed = false;
+            for sel in &self.selection {
+                if let Some(a) = doc.get_mut(*sel) {
+                    changed |= f(&mut a.shape);
+                }
+            }
+            if changed {
+                doc.commit();
+            }
+        }
+        cx.notify();
+    }
+
     fn commit_font(&mut self, cx: &mut Context<Self>) {
         let value = self.inputs.font.read(cx).as_str().trim().to_string();
         let current = self.s(cx).kit().font.clone();
@@ -525,7 +567,7 @@ impl Editor {
             return;
         }
         if value != current {
-            self.set_font(if value.is_empty() { "system" } else { &value }, cx);
+            self.set_font(if value.is_empty() { settings::DEFAULT_FONT } else { &value }, cx);
         }
     }
 

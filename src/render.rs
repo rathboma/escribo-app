@@ -236,9 +236,14 @@ pub fn draw_arrow(target: &mut Pixmap, arrow: &Arrow, t: Affine) {
         return;
     };
     let ts = t.to_skia();
-    target.fill_path(&path, &paint(arrow.color, 1.0), FillRule::Winding, ts, None);
     let stroke = Stroke { width: arrow.stroke_width(), line_join: tiny_skia::LineJoin::Round, ..Default::default() };
-    target.stroke_path(&path, &paint(Rgb::WHITE, 1.0), &stroke, ts, None);
+    if arrow.rim_under() {
+        target.stroke_path(&path, &paint(Rgb::WHITE, 1.0), &stroke, ts, None);
+        target.fill_path(&path, &paint(arrow.color, 1.0), FillRule::Winding, ts, None);
+    } else {
+        target.fill_path(&path, &paint(arrow.color, 1.0), FillRule::Winding, ts, None);
+        target.stroke_path(&path, &paint(Rgb::WHITE, 1.0), &stroke, ts, None);
+    }
 }
 
 pub fn draw_box(target: &mut Pixmap, b: &BoxShape, t: Affine, highlight: bool) {
@@ -457,7 +462,7 @@ pub fn export_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{Document, Label, Shot};
+    use crate::doc::{Document, Label, LabelStyle, Shot};
     use crate::geom::OrientedBox;
     use serde_json::Value;
 
@@ -545,6 +550,7 @@ mod tests {
             unit: 1.0,
             color: BRAND,
             font: "system".into(),
+            style: LabelStyle::Outline,
             text: "label".into(),
         }));
         let s = Settings::from_value(&Value::Null);
