@@ -83,6 +83,11 @@ jobs:
       - name: Install Inno Setup
         run: command -v iscc || [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup -y --no-progress
 
+      # The release runs this before building; it has to cope with Windows'
+      # CRLF checkouts.
+      - name: Set the version, as release.yml does
+        run: bin/set-version.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1 | tr -d '\r')"
+
       - name: Run tests
         run: cargo test --locked
 
