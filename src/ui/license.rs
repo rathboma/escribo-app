@@ -3,7 +3,7 @@
 
 use super::widgets::{button, icon, mark, primary_button};
 use super::{Editor, LicenseView};
-use crate::license::{PRICING_URL, Status, TRIAL_DAYS};
+use crate::license::{ON_SALE, PRICING_URL, Status, TRIAL_DAYS};
 use crate::theme::{self, Theme};
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -58,6 +58,7 @@ impl Editor {
         window.set_window_title(&window_title(self.license_status(cx)));
         self.license_view = None;
         self.personal_ticked = false;
+        self.license_key_error = None;
         cx.notify();
     }
 
@@ -68,8 +69,9 @@ impl Editor {
         self.prefs = None;
         self.color_picker = None;
         self.personal_ticked = status == Status::Personal;
+        self.license_key_error = None;
         self.license_view = Some(match status {
-            Status::Trial { .. } | Status::TrialEnded => LicenseView::Commercial,
+            Status::Trial { .. } | Status::TrialEnded | Status::Licensed => LicenseView::Commercial,
             _ => LicenseView::Choose,
         });
         cx.notify();
@@ -87,8 +89,31 @@ impl Editor {
         if view == LicenseView::Personal {
             self.personal_ticked = self.license_status(cx) == Status::Personal;
         }
+        self.license_key_error = None;
         self.license_view = Some(view);
         cx.notify();
+    }
+
+    /// "Paste license key": reads a key from the clipboard. A genuine one
+    /// licenses every window at once; anything else explains itself.
+    fn paste_license_key(&mut self, cx: &mut Context<Self>) {
+        let pasted = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+        let entered = self.license.update(cx, |m, cx| {
+            let ok = m.license.enter_key(&pasted);
+            if ok {
+                m.update(cx, |_| {}); // saves, and tells every window
+            }
+            ok
+        });
+        if !entered {
+            self.license_key_error = Some(if crate::license_key::find_in(&pasted).is_some() {
+                "That license key isn't valid. Make sure you copied all of it, then try again."
+            } else {
+                "Copy your license key first (from your purchase page or escriboapp.com/account), then \
+                 click Paste license key."
+            });
+            cx.notify();
+        }
     }
 
     pub(super) fn render_license(
@@ -223,7 +248,7 @@ impl Editor {
                     .child(card(
                         "license-commercial",
                         "Commercial",
-                        "$199 once, per machine",
+                        if ON_SALE { "$199 once, per machine" } else { "$199 per machine · coming soon" },
                         "For work at larger businesses, and to remove the watermark. Try it free for 30 days, \
                          no email needed. Nonprofits get 50% off.",
                         commercial_current,
@@ -291,8 +316,43 @@ impl Editor {
             .into_any_element()
     }
 
-    fn license_commercial(&mut self, status: Status, theme: &Theme, _cx: &mut Context<Self>) -> AnyElement {
+    fn license_commercial(&mut self, status: Status, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if status == Status::Licensed {
+            let id = self.license.read(cx).license.key_info().map(|k| k.license_id_hex()).unwrap_or_default();
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .child(heading("Commercial license", theme))
+                .child(body(
+                    "This copy of escribo is licensed for commercial use on this machine. Thank you for \
+                     supporting escribo.",
+                    theme,
+                ))
+                .child(body(format!("License ID: {id}"), theme))
+                .into_any_element();
+        }
         let (title, text) = match status {
+            Status::TrialEnded if !ON_SALE => (
+                "Your free trial has ended".to_string(),
+                "Commercial licenses ($199 once, per machine) go on sale soon. If your use is covered by the \
+                 free personal license (personal projects, students and academics, sole proprietors, \
+                 businesses of up to 2 people), switch to it."
+                    .to_string(),
+            ),
+            Status::Trial { days_left } if !ON_SALE => (
+                format!("Commercial trial: {days_left} day{} left", crate::settings::plural(days_left as usize)),
+                "Commercial licenses go on sale soon: $199 once, per machine, with no subscription. \
+                 Nonprofits and charities will get 50% off."
+                    .to_string(),
+            ),
+            _ if !ON_SALE => (
+                "Commercial use".to_string(),
+                format!(
+                    "Commercial licenses go on sale soon: $199 once, per machine, with no subscription. \
+                     Until then, try every feature free for {TRIAL_DAYS} days. No email address needed."
+                ),
+            ),
             Status::TrialEnded => (
                 "Your free trial has ended".to_string(),
                 "To keep using escribo for work, buy a license: $199 once, per machine, with no subscription. \
@@ -316,7 +376,26 @@ impl Editor {
                 ),
             ),
         };
-        div().flex().flex_col().gap(px(14.0)).child(heading(title, theme)).child(body(text, theme)).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.0))
+            .child(heading(title, theme))
+            .child(body(text, theme))
+            .when(ON_SALE, |d| {
+                d.child(body("Already bought a license? Copy your key, then click Paste license key.", theme))
+            })
+            .when_some(self.license_key_error, |d, message| {
+                d.child(
+                    div()
+                        .text_size(px(12.5))
+                        .line_height(px(19.0))
+                        .font_weight(FontWeight(600.0))
+                        .text_color(theme.danger)
+                        .child(message),
+                )
+            })
+            .into_any_element()
     }
 
     fn license_footer(
@@ -348,7 +427,9 @@ impl Editor {
             }
             LicenseView::Personal => {
                 start.push(back.into_any_element());
-                end.push(buy("Buy a license", false).into_any_element());
+                if ON_SALE {
+                    end.push(buy("Buy a license", false).into_any_element());
+                }
                 let ticked = self.personal_ticked;
                 end.push(
                     primary_button("license-continue", "Continue", theme)
@@ -364,7 +445,21 @@ impl Editor {
             }
             LicenseView::Commercial => {
                 start.push(back.into_any_element());
+                if ON_SALE && status != Status::Licensed {
+                    start.push(
+                        button("license-paste", "Paste license key", theme)
+                            .on_click(cx.listener(|this, _, _, cx| this.paste_license_key(cx)))
+                            .into_any_element(),
+                    );
+                }
                 match status {
+                    Status::Licensed => {
+                        end.push(
+                            primary_button("license-close", "Close", theme)
+                                .on_click(cx.listener(|this, _, _, cx| this.close_license(cx)))
+                                .into_any_element(),
+                        );
+                    }
                     Status::TrialEnded => {
                         end.push(
                             button("license-personal", "Use the free personal license", theme)
@@ -373,10 +468,14 @@ impl Editor {
                                 )
                                 .into_any_element(),
                         );
-                        end.push(buy("Buy license", true).into_any_element());
+                        if ON_SALE {
+                            end.push(buy("Buy license", true).into_any_element());
+                        }
                     }
                     Status::Trial { .. } => {
-                        end.push(buy("Buy license", false).into_any_element());
+                        if ON_SALE {
+                            end.push(buy("Buy license", false).into_any_element());
+                        }
                         end.push(
                             primary_button("license-trial", "Continue trial", theme)
                                 .on_click(cx.listener(|this, _, _, cx| this.close_license(cx)))
@@ -384,7 +483,9 @@ impl Editor {
                         );
                     }
                     _ => {
-                        end.push(buy("Buy license", false).into_any_element());
+                        if ON_SALE {
+                            end.push(buy("Buy license", false).into_any_element());
+                        }
                         // Coming back from personal use picks the old trial
                         // up where it was rather than starting a new one.
                         let label = if self.license.read(cx).license.trial_used() {

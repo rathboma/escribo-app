@@ -20,6 +20,8 @@ gpui_ce_elements = { git = "https://github.com/gpui-ce/gpui-ce", rev = "d52f747a
 # Versions below match what gpui-ce already links, so they add no second copy.
 anyhow = "1"
 dirs = "5"
+# Verifies commercial license keys offline (src/license_key.rs).
+ed25519-dalek = { version = "2", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 log = "0.4"
 lyon = "1"

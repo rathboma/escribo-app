@@ -5,6 +5,7 @@ pub mod assets;
 pub mod doc;
 pub mod geom;
 pub mod license;
+pub mod license_key;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod raster;

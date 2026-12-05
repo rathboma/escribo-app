@@ -32,6 +32,12 @@ impl Editor {
 
     /// Says why the watermark stays, and offers to buy a license.
     pub(crate) fn explain_watermark_license(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::license::ON_SALE {
+            // Commercial licenses aren't on sale yet: nothing to buy.
+            let detail = format!("{DETAIL} Commercial licenses go on sale soon.");
+            let _ = window.prompt(PromptLevel::Info, MESSAGE, Some(&detail), &["OK"], cx);
+            return;
+        }
         let answer = window.prompt(PromptLevel::Info, MESSAGE, Some(DETAIL), &["Buy a license", "OK"], cx);
         cx.spawn(async move |_, cx| {
             if answer.await == Ok(0) {

@@ -5,16 +5,20 @@
 //! trial needs no account or email, so its start date is simply recorded
 //! here the moment it is started.
 //!
-//! There is no license-key activation yet. `License::key` is the hook for
-//! it: once keys exist, entering and validating one should set that field,
-//! and `Status::Licensed` follows from it.
+//! A commercial license is a signed key bought at escriboapp.com/buy/ and
+//! pasted into the license dialog. It is checked offline every time (see
+//! license_key.rs), so editing license.json by hand unlocks nothing.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Where "Buy a license" goes.
-pub const PRICING_URL: &str = "https://escriboapp.com/#pricing";
+pub const PRICING_URL: &str = "https://escriboapp.com/buy/";
+/// Whether commercial licenses can be bought yet. While false, the license
+/// dialog says they are coming soon and offers no "Buy" or "Paste license
+/// key"; the trial and the personal license work as normal.
+pub const ON_SALE: bool = false;
 /// How long the commercial trial lasts.
 pub const TRIAL_DAYS: u64 = 30;
 const DAY_SECS: u64 = 24 * 60 * 60;
@@ -37,7 +41,7 @@ pub struct License {
     /// When the commercial trial started (unix seconds). Kept when switching
     /// to personal use, so the trial cannot be restarted by switching back.
     pub trial_started_at: Option<u64>,
-    /// A commercial license key. Nothing sets it yet: see the module docs.
+    /// A commercial license key, as pasted. Only counts if it verifies.
     pub key: Option<String>,
 }
 
@@ -75,7 +79,7 @@ pub fn now() -> u64 {
 
 impl License {
     pub fn status(&self, now: u64) -> Status {
-        if self.key.as_deref().is_some_and(|k| !k.trim().is_empty()) {
+        if self.key_info().is_some() {
             return Status::Licensed;
         }
         match self.choice {
@@ -93,6 +97,25 @@ impl License {
                 None => Status::Unchosen,
             },
             _ => Status::Unchosen,
+        }
+    }
+
+    /// The commercial key's details, if there is one and it is genuine.
+    pub fn key_info(&self) -> Option<crate::license_key::KeyInfo> {
+        self.key.as_deref().and_then(crate::license_key::verify)
+    }
+
+    /// Takes a key pasted from the clipboard (or anything holding one, such
+    /// as a line of the purchase CSV). Returns false, changing nothing, when
+    /// there is no genuine key in it.
+    pub fn enter_key(&mut self, pasted: &str) -> bool {
+        match crate::license_key::find_in(pasted).filter(|k| crate::license_key::verify(k).is_some()) {
+            Some(key) => {
+                self.key = Some(key);
+                self.choice = Some(Use::Commercial);
+                true
+            }
+            None => false,
         }
     }
 
@@ -185,11 +208,31 @@ mod tests {
         assert!(l.trial_used());
     }
 
+    fn fixture_key() -> String {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/license-key.json")).unwrap();
+        fixture["key"].as_str().unwrap().to_string()
+    }
+
     #[test]
-    fn a_key_wins() {
-        let l = License { key: Some("ABC".into()), ..Default::default() };
-        assert_eq!(l.status(T0), Status::Licensed);
+    fn a_genuine_key_wins() {
+        let mut l = License::default();
+        l.start_trial(T0);
+        assert!(l.enter_key(&format!("license_key\n{},0123456789abcdef\n", fixture_key())));
+        assert_eq!(l.key.as_deref(), Some(fixture_key().as_str()));
+        assert_eq!(l.status(T0 + 90 * DAY_SECS), Status::Licensed);
         assert_eq!(l.status(T0).badge(), None);
+    }
+
+    #[test]
+    fn a_made_up_key_is_refused() {
+        let mut l = License::default();
+        assert!(!l.enter_key("ESCRIBO-AAAAA-BBBBB"));
+        assert!(!l.enter_key("hello"));
+        assert_eq!(l.key, None);
+        // Nor does a hand-edited license.json unlock anything.
+        let l = License { key: Some("ABC".into()), ..Default::default() };
+        assert_eq!(l.status(T0), Status::Unchosen);
     }
 
     #[test]
