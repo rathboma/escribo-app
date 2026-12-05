@@ -537,6 +537,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let s = self.s(cx).clone();
+        let branding = self.branding_required(cx);
         let (hover, text, muted) = (theme.hover, theme.text, theme.muted);
         let status_btn = move |id: &'static str, on: bool, open: bool| {
             div()
@@ -663,9 +664,13 @@ impl Editor {
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .child("Watermark")
-                    .child(switch(s.style.watermark, theme))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.update_settings(cx, |s| s.style.watermark = !s.style.watermark);
+                    .child(switch(s.style.watermark || branding, theme))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.branding_required(cx) {
+                            this.explain_watermark_license(window, cx);
+                        } else {
+                            this.update_settings(cx, |s| s.style.watermark = !s.style.watermark);
+                        }
                     })),
             )
             .child(divider(theme, 16.0))

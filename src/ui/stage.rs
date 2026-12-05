@@ -273,7 +273,7 @@ impl Editor {
                 self.paint_edit_overlay(&g, window);
                 self.paint_selection(&g, window, cx);
                 self.paint_band(&g, window);
-                if self.s(cx).style.watermark {
+                if self.s(cx).style.watermark || self.branding_required(cx) {
                     self.paint_watermark(&g, dpr, window, cx);
                 }
                 self.paint_crop(&g, window);
@@ -500,7 +500,7 @@ impl Editor {
     }
 
     fn paint_watermark(&mut self, g: &StageGeom, dpr: f32, window: &mut Window, cx: &mut Context<Self>) {
-        let s = self.s(cx).clone();
+        let s = self.effective_settings(cx);
         let (ow, oh) = (g.layout.out_w as f32, g.layout.out_h as f32);
         let kd = g.k * dpr;
         let mut text = self.text.borrow_mut();

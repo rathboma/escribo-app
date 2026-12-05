@@ -321,6 +321,12 @@ pub fn draw_redact(target: &mut Pixmap, box_: Rect, shot: &Shot, t: Affine) {
     }
 }
 
+/// Puts the escribo watermark back on: personal copies always carry it.
+pub fn force_branding(settings: &mut Settings) {
+    settings.style.watermark = true;
+    settings.kit_mut().wm_mode = WmMode::Default;
+}
+
 /// The watermark's text: the escribo wordmark, or the profile's custom text
 /// when it has any.
 pub fn watermark_text(settings: &Settings) -> String {
@@ -459,6 +465,18 @@ mod tests {
     use crate::doc::{Document, Label, LabelStyle, Shot};
     use crate::geom::OrientedBox;
     use serde_json::Value;
+
+    #[test]
+    fn force_branding_restores_the_escribo_watermark() {
+        let mut s = Settings::from_value(&Value::Null);
+        s.style.watermark = false;
+        s.kit_mut().wm_mode = WmMode::Custom;
+        s.kit_mut().wm_text = "Acme Corp".into();
+        force_branding(&mut s);
+        assert!(s.style.watermark);
+        assert_eq!(watermark_text(&s), WATERMARK_TEXT);
+        assert!(watermark_has_icon(&s));
+    }
 
     fn doc(w: u32, h: u32) -> Document {
         let mut px = Vec::new();

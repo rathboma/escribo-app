@@ -241,7 +241,7 @@ impl Editor {
                         "Personal",
                         "Free",
                         "Personal projects, students and academics, sole proprietors, and businesses of up to \
-                         2 people.",
+                         2 people. Exports show the escribo watermark.",
                         status == Status::Personal,
                         LicenseView::Personal,
                     ))
@@ -249,8 +249,8 @@ impl Editor {
                         "license-commercial",
                         "Commercial",
                         if ON_SALE { "$199 once, per machine" } else { "$199 per machine · coming soon" },
-                        "For work at larger businesses. Try it free for 30 days, no email needed. Nonprofits \
-                         get 50% off.",
+                        "For work at larger businesses, and to remove the watermark. Try it free for 30 days, \
+                         no email needed. Nonprofits get 50% off.",
                         commercial_current,
                         LicenseView::Commercial,
                     )),
@@ -277,7 +277,8 @@ impl Editor {
             .child(heading("Personal use", theme))
             .child(body(
                 "escribo is free for personal use. The free license also covers students, \
-                 academics, sole proprietors, and businesses of up to 2 people.",
+                 academics, sole proprietors, and businesses of up to 2 people. Exports always show the \
+                 escribo watermark: removing it needs a commercial license.",
                 theme,
             ))
             .child(
