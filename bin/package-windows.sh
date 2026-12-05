@@ -31,9 +31,9 @@ ISCC="$(command -v iscc || true)"
 [ -n "$ISCC" ] || ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 [ -x "$ISCC" ] || { echo "Inno Setup (iscc) not found" >&2; exit 1; }
 win() { cygpath -w "$1"; }
-# ISCC takes "-" switches as well as "/". Git Bash rewrites arguments that
-# start with "/" into Windows paths, which ISCC then reads as extra script names.
-"$ISCC" -Q "-DVersion=$VERSION" "-DExe=$(win "$EXE")" "-DOutputDir=$(win "$DIST")" \
+# Git Bash rewrites /-prefixed arguments into paths; keep iscc's switches as
+# they are (the paths are already Windows paths).
+MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DVersion=$VERSION" "/DExe=$(win "$EXE")" "/DOutputDir=$(win "$DIST")" \
   "$(win "$ROOT/packaging/windows/escribo.iss")"
 
 ls -la "$DIST"/escribo-"$VERSION"-windows-*.exe
