@@ -20,5 +20,10 @@ cd "$(dirname "$0")/.."
 # The first `version =` in Cargo.toml is the package's own. perl, not sed, so
 # this runs the same on Linux, macOS and Git Bash on Windows.
 perl -0pi -e "s/^version = \".*?\"/version = \"$VERSION\"/m" Cargo.toml
-perl -0pi -e "s/(name = \"escribo\"\nversion = )\"[^\"]*\"/\${1}\"$VERSION\"/" Cargo.lock
+# \r?: on Windows runners git checks files out with CRLF line endings.
+perl -0pi -e "s/(name = \"escribo\"\r?\nversion = )\"[^\"]*\"/\${1}\"$VERSION\"/" Cargo.lock
+if ! perl -0ne "exit(/name = \"escribo\"\r?\nversion = \"\Q$VERSION\E\"/ ? 0 : 1)" Cargo.lock; then
+  echo "could not set the version in Cargo.lock" >&2
+  exit 1
+fi
 echo "escribo $VERSION"
