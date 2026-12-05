@@ -433,7 +433,8 @@ impl Editor {
 
     fn prefs_watermark(&self, s: &Settings, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let kit = s.kit();
-        let custom = kit.wm_mode == WmMode::Custom;
+        let branding = self.branding_required(cx);
+        let custom = kit.wm_mode == WmMode::Custom && !branding;
         div()
             .child(title("Watermark", theme))
             .child(note(
@@ -447,10 +448,44 @@ impl Editor {
                         this.update_settings(cx, |s| s.kit_mut().wm_mode = WmMode::Default)
                     })))
                     .child(seg_button("wm-custom", "Custom text", custom, theme).on_click(cx.listener(|this, _, window, cx| {
+                        if this.branding_required(cx) {
+                            this.explain_watermark_license(window, cx);
+                            return;
+                        }
                         this.update_settings(cx, |s| s.kit_mut().wm_mode = WmMode::Custom);
                         this.focus_field(Field::WmText, window, cx);
                     }))),
             )
+            .when(branding, |el| {
+                el.child(
+                    div()
+                        .mb(px(14.0))
+                        .p(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(px(8.0))
+                        .bg(theme.sunken)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .text_size(px(11.5))
+                                .line_height(px(17.0))
+                                .text_color(theme.muted)
+                                .child(
+                                    "The free personal license always shows the escribo watermark. To turn it off \
+                                     or use your own text, get a commercial license.",
+                                ),
+                        )
+                        .child(
+                            button("wm-buy", "Buy a license", theme)
+                                .on_click(cx.listener(|_, _, _, cx| cx.open_url(crate::license::PRICING_URL))),
+                        ),
+                )
+            })
             .when(custom, |el| {
                 el.child(div().flex().mb(px(14.0)).child(field("wm-text", &self.inputs.wm_text, "Your watermark text", theme)))
             })

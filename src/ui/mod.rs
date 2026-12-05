@@ -1,6 +1,7 @@
 //! The editor window: one screenshot, its annotations, and every control
 //! around them.
 
+mod branding;
 mod chrome;
 mod license;
 mod popovers;
@@ -702,7 +703,7 @@ impl Editor {
         self.finish_edit(cx);
         let doc = self.doc.as_ref()?;
         let snapshot = doc.snapshot();
-        let settings = self.s(cx).clone();
+        let settings = self.effective_settings(cx);
         Some(cx.background_executor().spawn(async move {
             let mut text = app::export_text_engine().lock().map_err(|_| anyhow::anyhow!("text engine poisoned"))?;
             render::compose(&snapshot, &settings, &mut text).ok_or_else(|| anyhow::anyhow!("nothing to render"))
