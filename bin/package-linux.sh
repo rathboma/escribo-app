@@ -126,8 +126,11 @@ Summary: Annotate screenshots with arrows, boxes, highlights and text
 License: MIT
 URL: https://escriboapp.com
 BuildArch: $RPM_ARCH
-Requires: libxkbcommon, libxkbcommon-x11, fontconfig, libwayland-client
-Recommends: wl-clipboard, xdg-desktop-portal, vulkan-loader
+# Libraries the binary links are required automatically, by soname. These
+# are the ones it loads at run time, named by soname too so the same rpm
+# resolves on Fedora, RHEL and openSUSE, whose package names differ.
+Requires: libwayland-client.so.0()(64bit)
+Recommends: libvulkan.so.1()(64bit), libEGL.so.1()(64bit), wl-clipboard, xdg-desktop-portal
 
 %description
 escribo is a lightweight annotation tool for screenshots: arrows, boxes, a
