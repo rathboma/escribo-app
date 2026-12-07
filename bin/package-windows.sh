@@ -3,12 +3,17 @@
 #
 #   dist/escribo-<version>-windows-installer.exe  (Inno Setup)
 #   dist/escribo-<version>-windows-portable.exe   (the bare app)
+#   dist/escribo-<version>-windows-x64.msi        (WiX, for IT deployment)
 #
-# Both are unsigned for now, so SmartScreen warns on first run. The website
-# matches these names by suffix (escribo-web: _data/downloads.yml).
+# This only packages. release.yml signs escribo.exe before running it (with
+# SKIP_BUILD=1, so the installers carry the signed exe) and signs what it
+# makes afterwards, once the signing secrets exist. The website matches these
+# names by suffix (escribo-web: _data/downloads.yml).
 #
 # Env: SKIP_BUILD=1  package target/release/escribo.exe as it is
-# Needs: Inno Setup 6 (iscc), installed with `choco install innosetup` if missing.
+# Needs: Inno Setup 6 (iscc), installed with `choco install innosetup` if
+#        missing, and WiX v5 (`wix`), installed as a dotnet tool if missing.
+#        WiX is pinned to v5: v6 and later need a paid maintenance-fee EULA.
 
 set -euo pipefail
 
@@ -36,4 +41,17 @@ win() { cygpath -w "$1"; }
 MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q "/DVersion=$VERSION" "/DExe=$(win "$EXE")" "/DOutputDir=$(win "$DIST")" \
   "$(win "$ROOT/packaging/windows/escribo.iss")"
 
-ls -la "$DIST"/escribo-"$VERSION"-windows-*.exe
+# --- MSI -----------------------------------------------------------------------
+WIX_VERSION=5.0.2
+if ! command -v wix >/dev/null 2>&1 || ! wix --version 2>/dev/null | grep -q "^$WIX_VERSION"; then
+  dotnet tool install --global wix --version "$WIX_VERSION" >/dev/null 2>&1 ||
+    dotnet tool update --global wix --version "$WIX_VERSION"
+  export PATH="$PATH:$HOME/.dotnet/tools"
+fi
+# Windows Installer only understands numeric versions: 1.2.3-beta.1 -> 1.2.3.
+MSI_VERSION="${VERSION%%-*}"
+wix build -arch x64 -d "Version=$MSI_VERSION" -d "Exe=$(win "$EXE")" \
+  -o "$(win "$DIST/escribo-$VERSION-windows-x64.msi")" "$(win "$ROOT/packaging/windows/escribo.wxs")"
+rm -f "$DIST"/escribo-"$VERSION"-windows-x64.wixpdb
+
+ls -la "$DIST"/escribo-"$VERSION"-windows-*.exe "$DIST"/escribo-"$VERSION"-windows-*.msi
