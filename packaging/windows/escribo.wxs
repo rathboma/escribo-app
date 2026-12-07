@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX v5 source for the Windows MSI. bin/package-windows.sh builds it:
+    wix build -arch x64 -d Version=1.2.3 -d Exe=<escribo.exe> -o <msi> escribo.wxs
+
+  The MSI is for IT departments deploying escribo (Intune, Group Policy,
+  `msiexec /i escribo.msi /qn`); people downloading it themselves get the Inno
+  Setup installer. It installs for every user of the machine, in Program Files,
+  with a Start menu shortcut, and has no wizard: double-clicked, it asks for
+  admin rights and installs.
+
+  Version must be numeric (1.2.3): Windows Installer compares the first three
+  parts to decide what is an upgrade, so a prerelease suffix is dropped.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Never change UpgradeCode: every version must share it, so a new MSI
+       replaces the old one instead of installing beside it. -->
+  <Package
+    Name="escribo"
+    Manufacturer="escribo"
+    Version="$(Version)"
+    UpgradeCode="D9B18F2A-8961-4FB6-B19C-D27B2BF73928"
+    Scope="perMachine"
+    Compressed="yes">
+
+    <SummaryInformation Description="escribo screenshot annotation" />
+
+    <MajorUpgrade
+      AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="A newer version of escribo is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="escribo.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\build\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="escribo.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://escriboapp.com" />
+    <Property Id="ARPHELPLINK" Value="https://escriboapp.com" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="escribo">
+        <Component Id="App" Guid="*">
+          <File Id="escribo.exe" Source="$(Exe)" Name="escribo.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="License" Guid="*">
+          <File Source="$(sys.SOURCEFILEDIR)..\..\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut
+          Id="escribo.lnk"
+          Name="escribo"
+          Description="Annotate screenshots"
+          Target="[INSTALLFOLDER]escribo.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="escribo.ico" />
+        <RegistryValue Root="HKLM" Key="Software\escribo" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

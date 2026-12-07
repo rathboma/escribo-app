@@ -13,6 +13,11 @@
 #
 # Usage: bin/package-linux.sh [appimage] [deb] [rpm] [flatpak]   (default: all)
 # Env:   SKIP_BUILD=1  package target/release/escribo as it is
+#        LINUX_REPO=1  make the deb/rpm add escribo's apt/dnf repo on install,
+#                      so the system updater keeps escribo current. Only once
+#                      repo.escriboapp.com is published: a repo that isn't
+#                      there makes every `apt update` on the machine fail.
+#        GPG_KEY_ID    sign the rpm with this key (already in gpg's keyring)
 #
 # Needs: dpkg-deb (deb), rpmbuild (rpm), flatpak-builder plus the flathub
 # remote (flatpak). appimagetool is downloaded on first use.
@@ -55,6 +60,22 @@ for png in build/icons/*.png; do
   install -m 644 "$png" "$STAGE/usr/share/icons/hicolor/$size/apps/$APP_ID.png"
 done
 
+# The deb's postinst, or the rpm's %post: escribo's repo setup with
+# LINUX_REPO=1, otherwise just a refresh of the desktop's launcher and icon
+# caches.
+postinstall() {
+  if [ "${LINUX_REPO:-}" = 1 ]; then
+    cat "build/${1:-deb}-postinstall"
+  else
+    cat <<'POST'
+#!/bin/sh
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+exit 0
+POST
+  fi
+}
+
 want() {
   local f
   for f in "${FORMATS[@]}"; do [ "$f" = "$1" ] && return 0; done
@@ -86,7 +107,8 @@ Description: Annotate screenshots with arrows, boxes, highlights and text
  highlighter, text labels, emoji and redaction, with padding, fills and
  export presets. It opens new screenshots from Pictures/Screenshots by itself.
 CONTROL
-  install -m 755 build/deb-postinstall "$pkg/DEBIAN/postinst"
+  postinstall > "$pkg/DEBIAN/postinst"
+  chmod 755 "$pkg/DEBIAN/postinst"
   dpkg-deb --root-owner-group -Zxz --build "$pkg" "$DIST/$NAME.deb"
   rm -rf "$pkg"
 fi
@@ -124,10 +146,14 @@ cp -a "$STAGE/usr" %{buildroot}/
 
 %post
 SPEC
-    cat build/rpm-postinstall
+    postinstall rpm
   } > "$top/SPECS/escribo.spec"
   rpmbuild --quiet --define "_topdir $top" --define "_build_id_links none" -bb "$top/SPECS/escribo.spec"
   cp "$top"/RPMS/*/escribo-*.rpm "$DIST/$NAME.rpm"
+  if [ -n "${GPG_KEY_ID:-}" ]; then
+    rpmsign --define "_gpg_name $GPG_KEY_ID" --addsign "$DIST/$NAME.rpm"
+    rpm -qpi "$DIST/$NAME.rpm" | grep -i '^Signature'
+  fi
   rm -rf "$top"
 fi
 

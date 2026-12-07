@@ -10,24 +10,39 @@ name: Release
 #
 #   1. create the tag if it doesn't exist, and a draft release with notes
 #   2. build, each natively on its own runner:
-#        Linux    AppImage on x86_64 and arm64 (+ latest-linux*.yml)
-#        Windows  installer and portable .exe (x64)
+#        Linux    AppImage, .deb and .rpm on x86_64 and arm64
+#                 (+ latest-linux*.yml)
+#        Windows  installer and portable .exe, and an .msi (x64)
 #        macOS    universal .dmg
-#   3. attach everything to the draft and publish it
+#   3. attach everything to the draft, with SHA256SUMS, and publish it
 #
 # The version comes from the tag: each build runs bin/set-version.sh first,
 # so Cargo.toml on main doesn't have to match.
 #
-# Windows and macOS builds are unsigned for now: SmartScreen warns on
-# Windows, and macOS needs right-click > Open the first time.
+# Signing switches itself on per platform once its secrets exist (the steps
+# check for them and skip otherwise); the full setup is in docs/signing.md:
+#   Windows  Azure Artifact Signing: AZURE_TENANT_ID, AZURE_CLIENT_ID,
+#            AZURE_CLIENT_SECRET, AZURE_SIGNING_ENDPOINT,
+#            AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE
+#   macOS    Developer ID + notarization: MACOS_CERTIFICATE,
+#            MACOS_CERTIFICATE_PASSWORD, APPLE_API_KEY, APPLE_API_KEY_ID,
+#            APPLE_API_ISSUER
+#   Linux    GPG_PRIVATE_KEY (+ GPG_PASSPHRASE if it has one): signs the
+#            .rpm files and SHA256SUMS
+# Unsigned, SmartScreen warns on Windows and macOS needs right-click > Open
+# the first time.
+#
+# The deb and rpm only add escribo's apt/dnf repo on install when the
+# repository variable LINUX_REPO is "true" (Settings > Secrets and variables >
+# Actions > Variables). Set it once repo.escriboapp.com is published by
+# release-published.yml: a repo source that 404s breaks `apt update`.
 #
 # The website's /download page and the in-app updaters (escribo's own, and
 # electron-updater in AppImages of the Electron 1.0.0) read the latest
 # published GitHub release, so publishing is what makes a version downloadable.
 # Prerelease tags publish as prereleases, which none of them picks up.
 #
-# deb, rpm and Flatpak build in build.yml, and ship once the repo publish in
-# release-published.yml is set up.
+# Flatpak builds in build.yml but isn't released yet.
 #
 # Every step is safe to re-run: an existing tag and draft are reused,
 # re-uploaded assets replace the old ones, and publishing an already public
@@ -128,6 +143,8 @@ jobs:
         # 22.04 sets the oldest glibc the AppImage runs on (2.35).
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.runner }}
+    env:
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
     steps:
       - name: Check out the tag
         uses: actions/checkout@v5
@@ -141,7 +158,15 @@ jobs:
             build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcb-randr0-dev libxcb-xinput-dev libfontconfig-dev libglib2.0-dev \
-            libegl1-mesa-dev libgles2-mesa-dev
+            libegl1-mesa-dev libgles2-mesa-dev rpm
+
+      - name: Import the GPG signing key
+        id: gpg
+        if: env.GPG_PRIVATE_KEY != ''
+        uses: crazy-max/ghaction-import-gpg@v6
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -152,16 +177,21 @@ jobs:
       - name: Set the version
         run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
 
-      - name: Build the AppImage
-        run: bin/package-linux.sh appimage
+      - name: Build the AppImage, deb and rpm
+        env:
+          GPG_KEY_ID: ${{ steps.gpg.outputs.keyid }}
+          LINUX_REPO: ${{ vars.LINUX_REPO == 'true' && '1' || '' }}
+        run: bin/package-linux.sh appimage deb rpm
 
-      # The AppImage, plus latest-linux.yml (x86_64) or latest-linux-arm64.yml.
+      # The packages, plus latest-linux.yml (x86_64) or latest-linux-arm64.yml.
       - name: Keep the files for the publish job
         uses: actions/upload-artifact@v6
         with:
           name: release-${{ matrix.runner }}
           path: |
             dist/escribo-*.AppImage
+            dist/escribo-*.deb
+            dist/escribo-*.rpm
             dist/latest-linux*.yml
           if-no-files-found: error
 
@@ -171,6 +201,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     steps:
       - name: Check out the tag
         uses: actions/checkout@v5
@@ -189,19 +221,70 @@ jobs:
       - name: Set the version
         run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
 
-      - name: Build the installer and portable exe
+      - name: Build the app
+        run: cargo build --release --locked
+
+      # Signed before packaging, so the installers carry the signed exe.
+      - name: Sign the app
+        if: env.AZURE_CLIENT_SECRET != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\target\release\escribo.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Build the installer, portable exe and msi
+        env:
+          SKIP_BUILD: "1"
         run: bin/package-windows.sh
+
+      - name: Sign the installers
+        if: env.AZURE_CLIENT_SECRET != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe,msi
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Check the signatures
+        if: env.AZURE_CLIENT_SECRET != ''
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem dist\*.exe, dist\*.msi | Get-AuthenticodeSignature |
+            Where-Object { $_.Status -ne 'Valid' }
+          Get-ChildItem dist\*.exe, dist\*.msi | Get-AuthenticodeSignature | Format-Table -AutoSize Status, Path
+          if ($bad) { Write-Error "unsigned or invalid: $($bad.Path -join ', ')"; exit 1 }
 
       - name: Keep the files for the publish job
         uses: actions/upload-artifact@v6
         with:
           name: release-windows
-          path: dist/escribo-*-windows-*.exe
+          path: |
+            dist/escribo-*-windows-*.exe
+            dist/escribo-*-windows-*.msi
           if-no-files-found: error
 
   build_macos:
     needs: create_draft_release
     runs-on: macos-latest
+    env:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
     steps:
       - name: Check out the tag
         uses: actions/checkout@v5
@@ -219,7 +302,50 @@ jobs:
       - name: Set the version
         run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
 
+      # A throwaway keychain holding the Developer ID certificate, for this
+      # job only. package-macos.sh signs with whatever MACOS_SIGN_IDENTITY
+      # names, and ad-hoc signs when it is unset.
+      - name: Import the Developer ID certificate
+        if: env.MACOS_CERTIFICATE != ''
+        env:
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          kc_pass="$(openssl rand -hex 16)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kc_pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kc_pass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pass" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -n1 | tr -d '"')"
+          if [ -z "$identity" ]; then
+            echo "::error::MACOS_CERTIFICATE holds no 'Developer ID Application' identity"
+            security find-identity -v "$keychain"
+            exit 1
+          fi
+          echo "Signing as: $identity"
+          echo "MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Set up the notarization key
+        if: env.MACOS_CERTIFICATE != '' && env.APPLE_API_KEY != ''
+        run: |
+          # The .p8 file's text, or the same base64-encoded: either works.
+          key="$RUNNER_TEMP/AuthKey.p8"
+          if grep -q 'BEGIN PRIVATE KEY' <<< "$APPLE_API_KEY"; then
+            printf '%s\n' "$APPLE_API_KEY" > "$key"
+          else
+            echo "$APPLE_API_KEY" | base64 --decode > "$key"
+          fi
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
       - name: Build the universal dmg
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: bin/package-macos.sh
 
       - name: Keep the files for the publish job
@@ -246,6 +372,25 @@ jobs:
           merge-multiple: true
           path: dist
 
+      # SHA256SUMS lets people check a download; with the GPG key set up it
+      # is signed too (SHA256SUMS.asc), which vouches for every file in it.
+      - name: Write the checksums
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          cd dist
+          sha256sum escribo-* > SHA256SUMS
+          cat SHA256SUMS
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            export GNUPGHOME="$(mktemp -d)"
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+              --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
+            gpg --batch --verify SHA256SUMS.asc SHA256SUMS
+            rm -rf "$GNUPGHOME"
+          fi
+
       - name: Attach them to the release
         run: gh release upload "$TAG" dist/* --clobber
 
@@ -259,11 +404,17 @@ jobs:
           for name in \
             "escribo-$VERSION-linux-x86_64.AppImage" \
             "escribo-$VERSION-linux-arm64.AppImage" \
+            "escribo-$VERSION-linux-x86_64.deb" \
+            "escribo-$VERSION-linux-arm64.deb" \
+            "escribo-$VERSION-linux-x86_64.rpm" \
+            "escribo-$VERSION-linux-arm64.rpm" \
+            "escribo-$VERSION-windows-x64.msi" \
             "escribo-$VERSION-windows-installer.exe" \
             "escribo-$VERSION-windows-portable.exe" \
             "escribo-$VERSION-mac-universal.dmg" \
             latest-linux.yml \
-            latest-linux-arm64.yml
+            latest-linux-arm64.yml \
+            SHA256SUMS
           do
             if ! grep -qxF "$name" <<< "$assets"; then
               echo "::error::$TAG is missing $name"

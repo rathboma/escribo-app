@@ -3,8 +3,10 @@ name: Release - Publish Downloads
 # Manual only for now. release.yml publishes the release itself, with the
 # workflow's GITHUB_TOKEN, and GitHub never starts another workflow from an
 # event that token caused - so a `release: published` trigger here would never
-# fire. Run it from the Actions tab once the R2 and GPG secrets below exist and
-# deb/rpm are back in release.yml. It does two things for a tag:
+# fire. Run it from the Actions tab once the R2 and GPG secrets below exist
+# (release.yml attaches the deb/rpm it publishes). Once the repos are live, set
+# the repository variable LINUX_REPO to "true" so later debs/rpms register
+# them on install (see docs/signing.md). It does two things for a tag:
 #   - mirror the release assets to the downloads R2 bucket under releases/<tag>/
 #     and refresh latest.json, served at https://download.escriboapp.com (the
 #     website reads the GitHub release directly today, not this mirror)

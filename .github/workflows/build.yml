@@ -64,6 +64,51 @@ jobs:
             dist/*.flatpak
           if-no-files-found: error
 
+  # Install the deb and rpm on the distributions people actually run, so a
+  # missing or misnamed dependency fails here rather than for a user.
+  install_linux_packages:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04", kind: deb }
+          - { image: "ubuntu:24.04", kind: deb }
+          - { image: "debian:12", kind: deb }
+          - { image: "fedora:latest", kind: rpm }
+          - { image: "opensuse/tumbleweed", kind: rpm }
+    container: ${{ matrix.image }}
+    steps:
+      - name: Fetch the packages
+        uses: actions/download-artifact@v7
+        with:
+          name: linux-build
+          path: dist
+
+      - name: Install, run and remove the ${{ matrix.kind }}
+        run: |
+          set -eux
+          case "${{ matrix.kind }}-${{ matrix.image }}" in
+            deb-*)
+              apt-get update
+              apt-get install -y ./dist/*.deb
+              remove="apt-get remove -y escribo" ;;
+            rpm-opensuse*)
+              zypper --non-interactive install --allow-unsigned-rpm ./dist/*.rpm
+              remove="zypper --non-interactive remove escribo" ;;
+            rpm-*)
+              dnf install -y ./dist/*.rpm
+              remove="dnf remove -y escribo" ;;
+          esac
+          escribo --version
+          test -f /usr/share/applications/com.escriboapp.escribo.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/com.escriboapp.escribo.png
+          # Every shared library the binary needs is there.
+          if ldd /usr/bin/escribo | grep 'not found'; then exit 1; fi
+          $remove
+          test ! -e /usr/bin/escribo
+
   # Windows and macOS: the same packaging release.yml runs, unsigned.
   build_windows:
     runs-on: windows-2022
@@ -91,14 +136,33 @@ jobs:
       - name: Run tests
         run: cargo test --locked
 
-      - name: Build the installer and portable exe
+      - name: Build the installer, portable exe and msi
         run: bin/package-windows.sh
+
+      # Install the msi silently, check it put the app and shortcut in place,
+      # run the installed app, then uninstall it.
+      - name: Install and remove the msi
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist\*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit $p.ExitCode }
+          $exe = "$env:ProgramFiles\escribo\escribo.exe"
+          if (!(Test-Path $exe)) { Write-Error "no $exe"; exit 1 }
+          if (!(Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\escribo.lnk")) { Write-Error "no Start menu shortcut"; exit 1 }
+          $out = & $exe --version | Out-String
+          Write-Output "installed: $out"
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          if (Test-Path $exe) { Write-Error "uninstall left $exe behind"; exit 1 }
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v6
         with:
           name: windows-build
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.msi
           if-no-files-found: error
 
   build_macos:
