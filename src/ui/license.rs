@@ -248,7 +248,7 @@ impl Editor {
                     .child(card(
                         "license-commercial",
                         "Commercial",
-                        if ON_SALE { "$199 once, per machine" } else { "$199 per machine · coming soon" },
+                        if ON_SALE { "$49 once, per person" } else { "$49 per person · coming soon" },
                         "For work at larger businesses, and to remove the watermark. Try it free for 30 days, \
                          no email needed. Nonprofits get 50% off.",
                         commercial_current,
@@ -325,7 +325,7 @@ impl Editor {
                 .gap(px(14.0))
                 .child(heading("Commercial license", theme))
                 .child(body(
-                    "This copy of escribo is licensed for commercial use on this machine. Thank you for \
+                    "This copy of escribo is licensed for commercial use. Thank you for \
                      supporting escribo.",
                     theme,
                 ))
@@ -335,27 +335,27 @@ impl Editor {
         let (title, text) = match status {
             Status::TrialEnded if !ON_SALE => (
                 "Your free trial has ended".to_string(),
-                "Commercial licenses ($199 once, per machine) go on sale soon. If your use is covered by the \
+                "Commercial licenses ($49 once, per person) go on sale soon. If your use is covered by the \
                  free personal license (personal projects, students and academics, sole proprietors, \
                  businesses of up to 2 people), switch to it."
                     .to_string(),
             ),
             Status::Trial { days_left } if !ON_SALE => (
                 format!("Commercial trial: {days_left} day{} left", crate::settings::plural(days_left as usize)),
-                "Commercial licenses go on sale soon: $199 once, per machine, with no subscription. \
+                "Commercial licenses go on sale soon: $49 once, per person, with no subscription. \
                  Nonprofits and charities will get 50% off."
                     .to_string(),
             ),
             _ if !ON_SALE => (
                 "Commercial use".to_string(),
                 format!(
-                    "Commercial licenses go on sale soon: $199 once, per machine, with no subscription. \
+                    "Commercial licenses go on sale soon: $49 once, per person, with no subscription. \
                      Until then, try every feature free for {TRIAL_DAYS} days. No email address needed."
                 ),
             ),
             Status::TrialEnded => (
                 "Your free trial has ended".to_string(),
-                "To keep using escribo for work, buy a license: $199 once, per machine, with no subscription. \
+                "To keep using escribo for work, buy a license: $49 once, per person, with no subscription. \
                  Nonprofits and charities get 50% off. If your use is covered by the free personal license \
                  (personal projects, students and academics, sole proprietors, businesses of up to 2 people), switch to it \
                  instead."
@@ -363,14 +363,14 @@ impl Editor {
             ),
             Status::Trial { days_left } => (
                 format!("Commercial trial: {days_left} day{} left", crate::settings::plural(days_left as usize)),
-                "A commercial license is $199 once, per machine, with no subscription. Nonprofits and \
+                "A commercial license is $49 once, per person, with no subscription. Nonprofits and \
                  charities get 50% off."
                     .to_string(),
             ),
             _ => (
                 "Commercial use".to_string(),
                 format!(
-                    "A commercial license is $199 once, per machine, with no subscription. Nonprofits and \
+                    "A commercial license is $49 once, per person, with no subscription. Nonprofits and \
                      charities get 50% off. Not sure yet? Try it free for {TRIAL_DAYS} days first. \
                      No email address needed."
                 ),
