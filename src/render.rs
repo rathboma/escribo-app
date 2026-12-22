@@ -327,6 +327,26 @@ pub fn force_branding(settings: &mut Settings) {
     settings.kit_mut().wm_mode = WmMode::Default;
 }
 
+/// Takes the Pro features back out, for a copy without Pro: the profile's
+/// colours, fills, advanced styling and watermark go back to escribo's
+/// defaults, and a gradient fill becomes the first solid one. Font, arrow and
+/// label styles are part of the free annotation toolkit, so they stay.
+pub fn strip_pro(settings: &mut Settings) {
+    let d = crate::settings::Kit::default();
+    let kit = settings.kit_mut();
+    kit.palette = d.palette;
+    kit.default_idx = d.default_idx;
+    kit.solid_bg = d.solid_bg;
+    kit.grad_bg = d.grad_bg;
+    kit.advanced = d.advanced;
+    kit.wm_color = d.wm_color;
+    kit.wm_bg = d.wm_bg;
+    if settings.style.backdrop >= 5 {
+        settings.style.backdrop = 1;
+    }
+    force_branding(settings);
+}
+
 /// The watermark's text: the escribo wordmark, or the profile's custom text
 /// when it has any.
 pub fn watermark_text(settings: &Settings) -> String {
@@ -465,6 +485,46 @@ mod tests {
     use crate::doc::{Document, Label, LabelStyle, Shot};
     use crate::geom::OrientedBox;
     use serde_json::Value;
+
+    #[test]
+    fn strip_pro_puts_back_the_free_look() {
+        let mut s = Settings::from_value(&Value::Null);
+        let keep_font = "Comic Sans MS".to_string();
+        {
+            let kit = s.kit_mut();
+            kit.palette[0] = "#123456".into();
+            kit.default_idx = 3;
+            kit.solid_bg[0] = "#abcdef".into();
+            kit.grad_bg[0].a = "#000000".into();
+            kit.advanced.corner_radius = 9.0;
+            kit.wm_color = "#ff0000".into();
+            kit.wm_mode = WmMode::Custom;
+            kit.wm_text = "Acme".into();
+            kit.font = keep_font.clone();
+        }
+        s.style.backdrop = 7;
+        s.style.watermark = false;
+        strip_pro(&mut s);
+        let d = crate::settings::Kit::default();
+        let kit = s.kit();
+        assert_eq!(kit.palette, d.palette);
+        assert_eq!(kit.default_idx, d.default_idx);
+        assert_eq!(kit.solid_bg, d.solid_bg);
+        assert_eq!(kit.grad_bg, d.grad_bg);
+        assert_eq!(kit.advanced, d.advanced);
+        assert_eq!(kit.wm_color, d.wm_color);
+        assert_eq!(kit.font, keep_font);
+        assert_eq!(s.style.backdrop, 1);
+        assert!(s.style.watermark);
+        assert_eq!(watermark_text(&s), WATERMARK_TEXT);
+        // A solid fill, or none, is free and stays.
+        for b in 0..=4 {
+            let mut s = Settings::from_value(&Value::Null);
+            s.style.backdrop = b;
+            strip_pro(&mut s);
+            assert_eq!(s.style.backdrop, b);
+        }
+    }
 
     #[test]
     fn force_branding_restores_the_escribo_watermark() {

@@ -296,7 +296,7 @@ impl Editor {
     }
 
     fn paint_backdrop(&mut self, g: &StageGeom, window: &mut Window, cx: &mut Context<Self>) {
-        let s = self.s(cx);
+        let s = &self.effective_settings(cx);
         let style = &s.style;
         let shot_alpha = self.doc.as_ref().is_some_and(|d| d.shot.has_alpha);
         // Shows through wherever the export has no fill: margins and extra canvas.
@@ -323,7 +323,7 @@ impl Editor {
     }
 
     fn shot_radius(&self, g: &StageGeom, cx: &Context<Self>) -> f32 {
-        let s = self.s(cx);
+        let s = &self.effective_settings(cx);
         if s.style.pad > 0 {
             f32::from(g.shot.size.width) * (s.kit().advanced.corner_radius as f32 / 100.0)
         } else {
@@ -333,7 +333,7 @@ impl Editor {
 
     fn paint_shot(&mut self, g: &StageGeom, dpr: f32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc.as_ref() else { return };
-        let s = self.s(cx);
+        let s = &self.effective_settings(cx);
         let radius = self.shot_radius(g, cx);
         if s.style.backdrop != 0 && s.style.pad > 0 {
             let a = s.kit().advanced;
@@ -732,10 +732,11 @@ impl Editor {
 
         let u = self.annotation_unit(cx);
         let color = self.color(cx);
-        let adv = self.s(cx).kit().advanced;
-        let font = self.s(cx).kit().font.clone();
-        let arrow_style = self.s(cx).kit().arrow_style;
-        let label_style = self.s(cx).kit().label_style;
+        let kit = self.kit_in_use(cx);
+        let adv = kit.advanced;
+        let font = kit.font.clone();
+        let arrow_style = kit.arrow_style;
+        let label_style = kit.label_style;
         if self.tool == Tool::Select {
             if let Some((id, handle, start, frame)) = self.handle_at(ev.position, &g) {
                 self.drag = Some(Drag::Handle { id, handle, start, frame });
