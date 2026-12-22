@@ -131,9 +131,10 @@ BuildArch: $RPM_ARCH
 # are the ones it loads at run time, named by soname too so the same rpm
 # resolves on Fedora, RHEL and openSUSE, whose package names differ.
 Requires: libwayland-client.so.0()(64bit)
-# wl-copy puts images on the clipboard; GNOME on Wayland has no other way.
-Requires: wl-clipboard
-Recommends: libvulkan.so.1()(64bit), libEGL.so.1()(64bit), xdg-desktop-portal
+# wl-clipboard is what copies images on GNOME's Wayland session. dnf and
+# zypper install recommendations by default; requiring it would make the rpm
+# uninstallable on RHEL, which has it only in EPEL.
+Recommends: libvulkan.so.1()(64bit), libEGL.so.1()(64bit), wl-clipboard, xdg-desktop-portal
 
 %description
 escribo is a lightweight annotation tool for screenshots: arrows, boxes, a
