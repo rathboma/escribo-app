@@ -147,8 +147,14 @@ mod tests {
 
     #[test]
     fn only_a_trial_or_a_license_unlocks_pro() {
-        let all =
-            [Status::Unchosen, Status::Personal, Status::Trial { days_left: 3 }, Status::TrialEnded, Status::Licensed];
+        let all = [
+            Status::Unchosen,
+            Status::Personal,
+            Status::Trial { days_left: 3 },
+            Status::TrialEnded,
+            Status::Disabled,
+            Status::Licensed,
+        ];
         for s in all {
             assert_eq!(pro_allowed(s, true), matches!(s, Status::Trial { .. } | Status::Licensed), "{s:?}");
             // Until Pro is on sale, nobody loses anything.

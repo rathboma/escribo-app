@@ -179,7 +179,26 @@ impl Editor {
                                     .bg(theme.sunken)
                                     .border_r_1()
                                     .border_color(theme.border)
-                                    .children(tabs),
+                                    .children(tabs)
+                                    .child(div().flex_1())
+                                    // The license, and its ID, for a licensed
+                                    // copy: that has no title bar badge.
+                                    .child(
+                                        div()
+                                            .id("prefs-license")
+                                            .h(px(32.0))
+                                            .px(px(10.0))
+                                            .flex()
+                                            .items_center()
+                                            .rounded(px(7.0))
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight(550.0))
+                                            .text_color(theme.muted)
+                                            .cursor_pointer()
+                                            .hover(move |st| st.bg(hover))
+                                            .child("License…")
+                                            .on_click(cx.listener(|this, _, _, cx| this.open_license(cx))),
+                                    ),
                             )
                             .child(
                                 div()

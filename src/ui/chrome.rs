@@ -207,7 +207,8 @@ impl Editor {
         };
         let status = self.license_status(cx);
         let badge = status.badge().map(|text| {
-            let color = if status == crate::license::Status::TrialEnded { theme.danger } else { theme.accent };
+            let bad = matches!(status, crate::license::Status::TrialEnded | crate::license::Status::Disabled);
+            let color = if bad { theme.danger } else { theme.accent };
             (text, color)
         });
         let maximized = window.is_maximized();

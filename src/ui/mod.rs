@@ -134,6 +134,8 @@ pub struct Editor {
     pub(crate) personal_ticked: bool,
     /// Why the last pasted license key was refused, shown in the dialog.
     pub(crate) license_key_error: Option<&'static str>,
+    /// The check on a key just pasted, while it runs.
+    pub(crate) license_checking: Option<Task<()>>,
     pub(crate) text: Rc<RefCell<TextEngine>>,
     pub(crate) doc: Option<Document>,
     pub(crate) loading: bool,
@@ -228,6 +230,7 @@ impl Editor {
             license_view: None,
             personal_ticked: false,
             license_key_error: None,
+            license_checking: None,
             text,
             doc: None,
             loading: false,
