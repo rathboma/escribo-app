@@ -412,7 +412,13 @@ impl Editor {
                 .border_2()
                 .border_color(if pressed { theme.text } else { gpui::transparent_black() })
                 .child(self.fill_chip(i, 22.0, 5.0, 1.0, theme, cx))
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_fill(i, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if i >= 5 && !this.pro_unlocked(cx) {
+                        this.explain_pro("Gradient fills", window, cx);
+                        return;
+                    }
+                    this.pick_fill(i, cx)
+                }))
         };
         let solids: Vec<_> = (0..=4).map(|i| chip(i, cx)).collect();
         let grads: Vec<_> = (5..=8).map(|i| chip(i, cx)).collect();
@@ -442,6 +448,31 @@ impl Editor {
     /* --- Presets ----------------------------------------------------------- */
 
     pub(super) fn render_presets_pop(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if !self.pro_unlocked(cx) {
+            return div()
+                .absolute()
+                .bottom(px(31.0))
+                .left_0()
+                .child(
+                    panel(theme)
+                        .id("presets-pop")
+                        .occlude()
+                        .w(px(272.0))
+                        .p(px(13.0))
+                        .on_mouse_down_out(
+                            cx.listener(|this, _, _, cx| this.close_popover_from_outside(Popover::Presets, cx)),
+                        )
+                        .child(pop_label("Presets", theme))
+                        .child(self.pro_lock_note(
+                            "presets-pro",
+                            "Presets are part of escribo Pro: save a style once, apply it in one click, and share it \
+                             with your team.",
+                            theme,
+                            cx,
+                        ).mb(px(0.0))),
+                )
+                .into_any_element();
+        }
         let s = self.s(cx).clone();
         let profile = s.profile().clone();
         let active = s.active_preset.clone();

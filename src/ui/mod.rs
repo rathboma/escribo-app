@@ -330,7 +330,7 @@ impl Editor {
     /// Re-reads everything that follows the active profile: the armed colour
     /// goes back to the profile's default.
     pub(crate) fn profile_changed(&mut self, cx: &mut Context<Self>) {
-        self.color_idx = self.s(cx).kit().default_idx;
+        self.color_idx = self.kit_in_use(cx).default_idx;
         self.sync_inputs(cx);
         cx.notify();
     }
@@ -470,20 +470,20 @@ impl Editor {
     }
 
     pub(crate) fn color(&self, cx: &App) -> Rgb {
-        let kit = self.s(cx).kit();
+        let kit = &self.kit_in_use(cx);
         rgb(kit.palette.get(self.color_idx).unwrap_or(&kit.palette[0]))
     }
 
     /// One "unit" scaled by the profile's annotation size.
     pub(crate) fn annotation_unit(&self, cx: &App) -> f32 {
         let u = self.doc.as_ref().map(|d| d.shot.unit()).unwrap_or(1.0);
-        u * (self.s(cx).kit().advanced.annotation_scale as f32 / 100.0)
+        u * (self.kit_in_use(cx).advanced.annotation_scale as f32 / 100.0)
     }
 
     pub(crate) fn pick_color(&mut self, i: usize, cx: &mut Context<Self>) {
         self.color_idx = i;
         let color = self.color(cx);
-        let alpha = self.s(cx).kit().advanced.highlight_opacity as f32 / 100.0;
+        let alpha = self.kit_in_use(cx).advanced.highlight_opacity as f32 / 100.0;
         if let Some(doc) = &mut self.doc {
             let mut changed = false;
             for id in &self.selection {

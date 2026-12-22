@@ -250,6 +250,15 @@ impl Editor {
     }
 
     fn prefs_annotate(&self, s: &Settings, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let pro = self.pro_unlocked(cx);
+        let lock1 = (!pro).then(|| {
+            self.pro_lock_note(
+                "palette-pro",
+                "Your own brand colours are part of escribo Pro. The free version uses escribo's six colours.",
+                theme,
+                cx,
+            )
+        });
         let kit = s.kit();
         let hover = theme.hover;
         let rows = kit
@@ -317,7 +326,8 @@ impl Editor {
         div()
             .child(title("Annotation palette", theme))
             .child(note("Six colours appear in the toolbar. The starred one is armed when a screenshot opens.", theme))
-            .child(grid().children(rows))
+            .when(pro, |el| el.child(grid().children(rows)))
+            .children(lock1)
             .child(title("Label font", theme).mt(px(16.0)))
             .child(note("Used for new text labels; a selected label changes too.", theme))
             .child(segmented(theme).mb(px(8.0)).children(fonts))
@@ -341,6 +351,16 @@ impl Editor {
     }
 
     fn prefs_backdrop(&self, s: &Settings, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let pro = self.pro_unlocked(cx);
+        let lock2 = (!pro).then(|| {
+            self.pro_lock_note(
+                "fills-pro",
+                "Choosing your own fill colours, and gradient fills, are part of escribo Pro. The free version \
+                     has escribo's four solid fills.",
+                theme,
+                cx,
+            )
+        });
         let kit = s.kit();
         let solids = kit
             .solid_bg
@@ -390,14 +410,26 @@ impl Editor {
             .child(note("Used for the margin and any extra canvas. Pick one from Padding in the status bar.", theme))
             .child(self.pad_row(SliderId::PadPrefs, theme, cx))
             .child(div().text_size(px(11.0)).text_color(theme.muted).mb(px(15.0)).child(Self::pad_note(s)))
-            .child(pop_label("Fill — solid", theme))
-            .child(grid().mb(px(16.0)).children(solids))
-            .child(pop_label("Fill — gradient", theme))
-            .child(grid().children(grads))
+            .when(pro, |el| {
+                el.child(pop_label("Fill — solid", theme))
+                    .child(grid().mb(px(16.0)).children(solids))
+                    .child(pop_label("Fill — gradient", theme))
+                    .child(grid().children(grads))
+            })
+            .children(lock2)
             .into_any_element()
     }
 
     fn prefs_advanced(&self, s: &Settings, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let pro = self.pro_unlocked(cx);
+        let lock3 = (!pro).then(|| {
+            self.pro_lock_note(
+                "advanced-pro",
+                "Advanced styling is part of escribo Pro. The free version uses escribo's defaults.",
+                theme,
+                cx,
+            )
+        });
         let adv = s.kit().advanced;
         let rows = ADVANCED_META.iter().map(|m| {
             let v = adv.get(m.key);
@@ -427,7 +459,8 @@ impl Editor {
                 "Fine control over details that are normally left at their defaults — screenshot corner rounding and drop shadow, and the size of new annotations. Part of the profile, so it travels with it.",
                 theme,
             ))
-            .children(rows)
+            .when(pro, |el| el.children(rows))
+            .children(lock3)
             .into_any_element()
     }
 
@@ -435,6 +468,7 @@ impl Editor {
         let kit = s.kit();
         let branding = self.branding_required(cx);
         let custom = kit.wm_mode == WmMode::Custom && !branding;
+        let pro = self.pro_unlocked(cx);
         div()
             .child(title("Watermark", theme))
             .child(note(
@@ -494,8 +528,8 @@ impl Editor {
             .when(custom, |el| {
                 el.child(div().flex().mb(px(14.0)).child(field("wm-text", &self.inputs.wm_text, "Your watermark text", theme)))
             })
-            .child(pop_label("Colours", theme))
-            .child(
+            .when(pro, |el| el.child(pop_label("Colours", theme)))
+            .when(pro, |el| el.child(
                 grid()
                     .child(cell().child(
                         pref_row(theme)
@@ -507,11 +541,20 @@ impl Editor {
                             .child(self.well(("wm-bg", 0), rgb(&kit.wm_bg), ColorTarget::WmBg, theme, cx))
                             .child(div().text_size(px(11.5)).font_weight(FontWeight(600.0)).child("Background")),
                     )),
-            )
+            ))
             .into_any_element()
     }
 
     fn prefs_profiles(&self, s: &Settings, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let pro = self.pro_unlocked(cx);
+        let lock4 = (!pro).then(|| {
+            self.pro_lock_note(
+                "profiles-pro",
+                "Brand profiles, and importing and exporting them, are part of escribo Pro.",
+                theme,
+                cx,
+            )
+        });
         let last = s.profiles.len() <= 1;
         let hover = theme.hover;
         let _ = window;
@@ -614,8 +657,9 @@ impl Editor {
                 "A profile is the global kit — the annotation palette, padding fills, label font, watermark and advanced style — and holds its own presets. The other tabs edit the active one. Export a profile to hand a teammate the whole setup.",
                 theme,
             ))
-            .child(div().flex().flex_col().gap(px(2.0)).mt(px(4.0)).mb(px(10.0)).children(rows))
-            .when(self.profile_form.is_some(), |el| {
+            .children(lock4)
+            .when(pro, |el| el.child(div().flex().flex_col().gap(px(2.0)).mt(px(4.0)).mb(px(10.0)).children(rows)))
+            .when(pro && self.profile_form.is_some(), |el| {
                 el.child(
                     div()
                         .flex()
@@ -642,7 +686,7 @@ impl Editor {
                         }))),
                 )
             })
-            .child(
+            .when(pro, |el| el.child(
                 div()
                     .flex()
                     .gap(px(6.0))
@@ -652,7 +696,7 @@ impl Editor {
                     .child(button("profile-import", "Import…", theme).on_click(cx.listener(|this, _, window, cx| {
                         this.import_file(window, cx)
                     }))),
-            )
+            ))
             .into_any_element()
     }
 
