@@ -1,0 +1,51 @@
+# Snap manifest. bin/package-snap.sh copies this next to the staged files,
+# which come out of the deb: nothing is compiled here.
+name: escribo
+adopt-info: escribo
+summary: Annotate screenshots with arrows, boxes, highlights and text
+description: |
+  escribo is a lightweight annotation tool for screenshots: arrows, boxes, a
+  highlighter, text labels, emoji and redaction, with padding, fills and
+  export presets. It opens new screenshots from Pictures/Screenshots by itself.
+license: MIT
+website: https://escriboapp.com
+base: core24
+grade: stable
+confinement: strict
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  escribo:
+    command: usr/bin/escribo
+    desktop: usr/share/applications/com.escriboapp.escribo.desktop
+    # Wayland, X11, the GPU, portals, fonts and the user's Pictures path.
+    extensions: [gnome]
+    plugs:
+      # The Screenshots folder is watched for new shots.
+      - home
+      # The tray icon (StatusNotifierItem).
+      - unity7
+      # Paid licenses check in with escribo's website.
+      - network
+
+parts:
+  escribo:
+    plugin: dump
+    source: stage
+    stage-packages:
+      # wl-copy puts images on the clipboard; GNOME on Wayland has no other way.
+      - wl-clipboard
+      - libxkbcommon-x11-0
+    override-pull: |
+      craftctl default
+      craftctl set version="$(cat version)"
+    override-build: |
+      craftctl default
+      # The menu entry's icon, by path: a snap's icon theme isn't the desktop's.
+      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/256x256/apps/com.escriboapp.escribo.png|' \
+        "$CRAFT_PART_INSTALL/usr/share/applications/com.escriboapp.escribo.desktop"
+    prime:
+      - -version
+      - -usr/share/man
