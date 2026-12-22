@@ -439,7 +439,10 @@ impl Editor {
                     .child(pop_note(Self::pad_note(&s), theme).mb(px(15.0)))
                     .child(pop_label("Fill — solid", theme))
                     .child(div().flex().gap(px(7.0)).mb(px(14.0)).children(solids))
-                    .child(pop_label("Fill — gradient", theme))
+                    .child(pop_label(
+                        if self.pro_unlocked(cx) { "Fill — gradient" } else { "Fill — gradient · Pro" },
+                        theme,
+                    ))
                     .child(div().flex().gap(px(7.0)).children(grads)),
             )
             .into_any_element()

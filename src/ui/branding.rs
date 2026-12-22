@@ -80,7 +80,13 @@ impl Editor {
             let _ = window.prompt(PromptLevel::Info, MESSAGE, Some(&detail), &["OK"], cx);
             return;
         }
-        self.offer_license(MESSAGE, DETAIL, window, cx);
+        self.offer_license(
+            "Removing the escribo watermark needs escribo Pro",
+            "The free version always shows the escribo watermark. escribo Pro lets you turn it off or replace it \
+             with your own text, for $49 once.",
+            window,
+            cx,
+        );
     }
 
     /// Says that `feature` is part of Pro, and offers to buy it.

@@ -510,8 +510,8 @@ impl Editor {
                                 .line_height(px(17.0))
                                 .text_color(theme.muted)
                                 .child(if crate::license::ON_SALE {
-                                    "The free personal license always shows the escribo watermark. To turn it off \
-                                     or use your own text, get a commercial license."
+                                    "The free version always shows the escribo watermark. To turn it off or use \
+                                     your own text, get escribo Pro."
                                 } else {
                                     "The free personal license always shows the escribo watermark. Commercial \
                                      licenses, which can turn it off or use your own text, go on sale soon."
@@ -519,7 +519,7 @@ impl Editor {
                         )
                         .when(crate::license::ON_SALE, |el| {
                             el.child(
-                                button("wm-buy", "Buy a license", theme)
+                                button("wm-buy", "Get Pro", theme)
                                     .on_click(cx.listener(|_, _, _, cx| cx.open_url(crate::license::PRICING_URL))),
                             )
                         }),
