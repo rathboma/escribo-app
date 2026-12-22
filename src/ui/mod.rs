@@ -743,7 +743,7 @@ impl Editor {
                     Err(err) => {
                         log::error!("clipboard write failed: {err:#}");
                         if err.downcast_ref::<app::NeedWlClipboard>().is_some() {
-                            this.show_toast("Could not copy: install wl-clipboard (sudo apt install wl-clipboard)", cx);
+                            this.show_toast("Could not copy: install the wl-clipboard package", cx);
                         } else {
                             this.show_toast("Could not copy the image", cx);
                         }

@@ -53,7 +53,7 @@ cargo test
 
 The app lives in the system tray. The tray menu lists the five newest screenshots in your `Pictures/Screenshots` folder — click one to annotate it — and can also open a file or paste from the clipboard. By default a new screenshot also opens an annotation window on its own; untick **Open new screenshots automatically** in the tray menu to turn that off. Launching `escribo` again (from the app menu, or `escribo file.png` from a file manager) hands the request to the running instance; `escribo --quit` stops it.
 
-The tray uses the StatusNotifierItem protocol: KDE, Xfce, Cinnamon and most others show it out of the box; stock GNOME needs the AppIndicator extension. Without a tray escribo still stays running, so screenshots keep opening windows. Copying images on Wayland uses `wl-copy` (from `wl-clipboard`) when it is installed.
+The tray uses the StatusNotifierItem protocol: KDE, Xfce, Cinnamon and most others show it out of the box; stock GNOME needs the AppIndicator extension. Without a tray escribo still stays running, so screenshots keep opening windows. Copying images on Wayland uses `wl-copy` from `wl-clipboard`, which the deb and rpm install with escribo; install it yourself when running from source.
 
 If escribo won't start or crashes, the reason is in `~/.local/state/escribo/escribo.log`.
 
@@ -63,28 +63,28 @@ Settings live in `~/.config/escribo/settings.json`, and the tray's auto-open cho
 
 ```bash
 bin/package-linux.sh                  # every format, written to dist/
-bin/package-linux.sh appimage deb     # just these
+bin/package-linux.sh deb rpm          # just these
 SKIP_BUILD=1 bin/package-linux.sh rpm # reuse target/release/escribo
 ```
 
-It needs `dpkg-deb`, `rpmbuild`, and `flatpak-builder` with the flathub remote; `appimagetool` is downloaded on first use. The icons the packages install live in [`build/`](build/README.md); the desktop entry, AppStream metadata and Flatpak manifest in [`packaging/linux/`](packaging/linux/).
+It needs `dpkg-deb`, `rpmbuild`, and `flatpak-builder` with the flathub remote. The icons the packages install live in [`build/`](build/README.md); the desktop entry, AppStream metadata and Flatpak manifest in [`packaging/linux/`](packaging/linux/).
 
 | OS | Targets |
 | --- | --- |
-| Linux | AppImage, deb, rpm and Flatpak, each on x86_64 and arm64 |
+| Linux | deb, rpm and Flatpak, each on x86_64 and arm64 |
 | Windows | installer and portable `.exe`, x64 (`bin/package-windows.sh`, needs Inno Setup) |
 | macOS | universal `.dmg` (`bin/package-macos.sh`) |
 
 The Windows and macOS builds are unsigned for now: SmartScreen warns on
 Windows, and macOS needs right-click > Open on first launch. They are just the
-editor: the tray, Screenshots-folder watcher, single-instance handoff and
-self-update in `src/linux.rs` have only a Linux implementation so far, so on
-those platforms escribo quits when its last window closes.
+editor: the tray, Screenshots-folder watcher and single-instance handoff in
+`src/linux.rs` have only a Linux implementation so far, so on those platforms
+escribo quits when its last window closes.
 
 Artifact names are pinned (`escribo-<version>-linux-<arch>.<ext>`) because
 the website resolves a download to a release asset by matching the end of its
 filename. `<arch>` is `x86_64` or `arm64` in every format, as it has been
-since 1.0.0 (`escribo-1.2.3-linux-x86_64.AppImage`). Renaming one here means
+since 1.0.0 (`escribo-1.2.3-linux-x86_64.deb`). Renaming one here means
 editing the matching `suffix` in `_data/downloads.yml` in
 [rathboma/escribo-web](https://github.com/rathboma/escribo-web), and the names
 `release.yml` checks for.
@@ -100,11 +100,10 @@ has to be bumped or pushed first. Pushing a `v*` tag yourself, as
 **`release.yml`** then takes it all the way to a public GitHub release:
 
 1. creates the tag and a draft release for it, with generated notes;
-2. builds natively on each OS: the **Linux AppImage** on x86_64 and arm64,
+2. builds natively on each OS: the **Linux** deb and rpm on x86_64 and arm64,
    the **Windows** installer and portable exe, and a universal **macOS** dmg;
-3. attaches them all, plus the `latest-linux*.yml` update metadata, checks
-   every download is there and publishes the release. A tag with a suffix
-   publishes as a prerelease.
+3. attaches them all, checks every download is there and publishes the
+   release. A tag with a suffix publishes as a prerelease.
 
 The version comes from the tag: every build runs `bin/set-version.sh` first,
 so `Cargo.toml` on `main` doesn't need to match. If a run fails, fix it and
@@ -114,32 +113,24 @@ but a published one is never re-tagged.
 The website's `/download` page reads the latest published release, so a
 version is downloadable the moment step 3 finishes.
 
-deb, rpm and Flatpak build locally and in `build.yml`, but are not released
-yet.
+Flatpak builds locally and in `build.yml`, but is not released yet.
 
 `release-published.yml` mirrors a release to the R2 bucket
 (`download.escriboapp.com`) and publishes the GPG-signed `.deb`/`.rpm` packages
 to the apt/dnf repos at `repo.escriboapp.com`. It is manual-only for now — run
-it from the Actions tab once deb/rpm are released and its secrets exist.
+it from the Actions tab once its secrets exist.
 
 `build.yml` checks formatting, runs the tests, builds every Linux package and
 the Windows and macOS installers on every PR and every push to `main`, purely as a check — it publishes nothing.
 
 ### Auto-update
 
-The **AppImage** updates itself: shortly after launch it checks the latest
-GitHub release, downloads the matching AppImage, verifies it against the
-SHA-256 digest GitHub publishes for the asset, and swaps it in place — the next
-launch runs the new version. Set `ESCRIBO_NO_UPDATE=1` to skip the check.
-
-AppImages of the Electron version (1.0.0) update with `electron-updater`, which
-reads `latest-linux.yml` / `latest-linux-arm64.yml` from the latest release.
-`bin/package-linux.sh` writes those in the same format, so 1.0.0 installs move
-to the Rust app like any other update.
-
-**deb/rpm** installs update through `apt`/`dnf`: the `build/deb-postinstall`
-and `build/rpm-postinstall` scripts register the `repo.escriboapp.com` repo and
-its signing key at install time. The **Flatpak** updates with `flatpak update`.
+escribo has no updater of its own. **deb/rpm** installs update through
+`apt`/`dnf`: the `build/deb-postinstall` and `build/rpm-postinstall` scripts
+register the `repo.escriboapp.com` repo and its signing key at install time.
+Releases use those scripts only once the repo is published and the `LINUX_REPO`
+variable is set (see [docs/signing.md](docs/signing.md)); until then a new
+version is a new download. The **Flatpak** updates with `flatpak update`.
 
 ### Deploy secrets
 
@@ -169,7 +160,7 @@ If you'd like to contribute with code, clone the repository and see
 | `src/render.rs`, `src/text.rs` | the export renderer (tiny-skia) and the text engine (parley + swash) shared with the editor's labels |
 | `src/settings.rs` | settings, profiles and presets, and their import/export files |
 | `src/ui/` | the gpui window: stage, toolbar, popovers, preferences |
-| `src/linux.rs` | tray, Screenshots watcher, single instance, AppImage updates |
+| `src/linux.rs` | tray, Screenshots watcher, single instance |
 
 ## Roadmap / feature requests
 - [ ] Hotkey tooltips

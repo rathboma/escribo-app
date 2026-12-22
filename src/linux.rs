@@ -1,6 +1,6 @@
-//! Linux desktop integration: the tray icon, the Screenshots folder watcher,
-//! the single-instance socket and in-place AppImage updates. Each runs on a
-//! thread of its own and talks to the app over one channel.
+//! Linux desktop integration: the tray icon, the Screenshots folder watcher
+//! and the single-instance socket. Each runs on a thread of its own and talks
+//! to the app over one channel.
 
 use crate::app::is_image_path;
 use std::io::{BufRead, BufReader, Write};
@@ -18,7 +18,6 @@ pub enum Command {
     Paste,
     Open(PathBuf),
     Quit,
-    UpdateReady(String),
 }
 
 pub type Sender = smol::channel::Sender<Command>;
@@ -62,12 +61,8 @@ fn tray_icon() -> Vec<ksni::Icon> {
 
 /// Whether the desktop can find escribo's icon by name. Installed packages
 /// put it in the hicolor theme (a Flatpak under /app/share, which the host
-/// sees through its exports); an AppImage carries it inside the image, out
-/// of the shell's sight.
+/// sees through its exports); a development build has none.
 fn themed_icon_installed() -> bool {
-    if std::env::var_os("APPIMAGE").is_some() {
-        return false;
-    }
     let system = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
     let system = if system.is_empty() { "/usr/local/share:/usr/share".to_string() } else { system };
     let icon = format!("icons/hicolor/256x256/apps/{}.png", crate::app::APP_ID);
@@ -431,123 +426,6 @@ pub fn listen_for_instances(tx: Sender) {
         .ok();
 }
 
-/* ==========================================================================
-AppImage updates
-========================================================================== */
-
-const RELEASES: &str = "https://api.github.com/repos/rathboma/escribo-app/releases/latest";
-
-/// The AppImage updates itself: deb and rpm installs update through apt/dnf
-/// from the repos their postinstall scripts register, so they are left alone.
-pub fn check_for_updates(tx: Sender) {
-    let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) else {
-        return;
-    };
-    if std::env::var_os("ESCRIBO_NO_UPDATE").is_some() {
-        return;
-    }
-    std::thread::Builder::new()
-        .name("updater".into())
-        .spawn(move || {
-            std::thread::sleep(Duration::from_secs(10));
-            match update_appimage(&appimage) {
-                Ok(Some(version)) => {
-                    tx.send_blocking(Command::UpdateReady(version)).ok();
-                }
-                Ok(None) => {}
-                Err(err) => log::warn!("update check failed: {err:#}"),
-            }
-        })
-        .ok();
-}
-
-/// The architecture in release asset names, as bin/package-linux.sh writes it.
-fn arch_suffix() -> &'static str {
-    if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" }
-}
-
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(concat!("escribo/", env!("CARGO_PKG_VERSION")))
-        .timeout_global(Some(Duration::from_secs(300)))
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-        .build()
-        .into()
-}
-
-/// Downloads a newer AppImage over the running one. Returns the new version.
-fn update_appimage(appimage: &Path) -> anyhow::Result<Option<String>> {
-    use sha2::Digest;
-    let agent = agent();
-    let release: serde_json::Value = serde_json::from_reader(agent.get(RELEASES).call()?.into_body().into_reader())?;
-    let tag = release["tag_name"].as_str().unwrap_or_default();
-    let latest = tag.trim_start_matches('v');
-    if !is_newer(latest, env!("CARGO_PKG_VERSION")) {
-        return Ok(None);
-    }
-    let want = format!("-linux-{}.AppImage", arch_suffix());
-    let Some(asset) = release["assets"]
-        .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| n.ends_with(&want))))
-    else {
-        return Ok(None);
-    };
-    let url = asset["browser_download_url"].as_str().unwrap_or_default();
-    let digest = asset["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).map(str::to_lowercase);
-
-    let part = appimage.with_extension("AppImage.part");
-    let mut reader = agent.get(url).call()?.into_body().into_reader();
-    let mut file = std::fs::File::create(&part)?;
-    let mut hasher = sha2::Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = std::io::Read::read(&mut reader, &mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        file.write_all(&buf[..n])?;
-    }
-    file.sync_all()?;
-    drop(file);
-    let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if let Some(want) = digest {
-        if want != got {
-            std::fs::remove_file(&part).ok();
-            anyhow::bail!("downloaded AppImage does not match its published checksum");
-        }
-    }
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))?;
-    // Renaming over the running file is safe: the running process keeps the
-    // old inode, and the next launch gets the new one.
-    std::fs::rename(&part, appimage)?;
-    Ok(Some(latest.to_string()))
-}
-
-/// Semver-ish comparison of `x.y.z[-pre]` strings; prereleases sort before
-/// their release.
-pub fn is_newer(candidate: &str, current: &str) -> bool {
-    fn parse(v: &str) -> (Vec<u64>, Option<String>) {
-        let (core, pre) = match v.split_once('-') {
-            Some((c, p)) => (c, Some(p.to_string())),
-            None => (v, None),
-        };
-        (core.split('.').map(|n| n.parse().unwrap_or(0)).collect(), pre)
-    }
-    let (a, ap) = parse(candidate);
-    let (b, bp) = parse(current);
-    match a.cmp(&b) {
-        std::cmp::Ordering::Greater => true,
-        std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Equal => match (ap, bp) {
-            (None, Some(_)) => true,
-            (Some(x), Some(y)) => x > y,
-            _ => false,
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -584,16 +462,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(recent, ["f.png", "e.png", "d.webp", "c.png", "b.jpg"]);
         assert!(recent_screenshots(Path::new("/nonexistent/escribo")).is_empty());
-    }
-
-    #[test]
-    fn version_ordering() {
-        assert!(is_newer("1.0.1", "1.0.0"));
-        assert!(is_newer("1.1.0", "1.0.9"));
-        assert!(!is_newer("1.0.0", "1.0.0"));
-        assert!(!is_newer("0.9.9", "1.0.0"));
-        assert!(is_newer("1.0.0", "1.0.0-beta.1"));
-        assert!(is_newer("1.0.0-beta.2", "1.0.0-beta.1"));
     }
 
     #[test]

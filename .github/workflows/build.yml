@@ -58,7 +58,6 @@ jobs:
         with:
           name: linux-build
           path: |
-            dist/*.AppImage
             dist/*.deb
             dist/*.rpm
             dist/*.flatpak
@@ -77,6 +76,7 @@ jobs:
           - { image: "ubuntu:24.04", kind: deb }
           - { image: "debian:12", kind: deb }
           - { image: "fedora:latest", kind: rpm }
+          - { image: "almalinux:10", kind: rpm }
           - { image: "opensuse/tumbleweed", kind: rpm }
     container: ${{ matrix.image }}
     steps:
@@ -102,6 +102,8 @@ jobs:
               remove="dnf remove -y escribo" ;;
           esac
           escribo --version
+          # Copying an image on Wayland needs it.
+          command -v wl-copy
           test -f /usr/share/applications/com.escriboapp.escribo.desktop
           test -f /usr/share/icons/hicolor/256x256/apps/com.escriboapp.escribo.png
           # Every shared library the binary needs is there.

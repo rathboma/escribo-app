@@ -5,7 +5,7 @@ embeds some of them:
 
 | File | Used for | Contents |
 | --- | --- | --- |
-| `icons/*.png` | Linux packages (hicolor icon theme, AppImage, Flatpak) | 16 → 1024 px |
+| `icons/*.png` | Linux packages (hicolor icon theme, Flatpak) | 16 → 1024 px |
 | `icons/256x256.png` | the window icon, embedded in the binary | 256 px |
 | `icons/16x16.png` … `icons/128x128.png` | the tray icon, embedded in the binary | 16 → 128 px |
 | `icon.icns` | a future macOS `.app` bundle | 16, 32, 64, 128, 256, 512, 1024 px, plus the @2x variants |
