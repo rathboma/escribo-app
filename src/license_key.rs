@@ -2,13 +2,14 @@
 //!
 //! A key is a 12-byte payload signed with Ed25519 by escriboapp.com, written
 //! as "ESCRIBO-" and Crockford base32 in groups of five. The signature is
-//! checked against a public key built in here, so a key needs no account,
-//! activation or network, and is never reassigned.
+//! checked against a public key built in here, so entering a key needs no
+//! account or activation. Whether its owner has since disabled it is asked
+//! separately: see license_check.rs.
 //!
 //! Payload layout (big-endian):
 //!   [0]      format version (1)
 //!   [1]      signing key id: which entry of TRUSTED_KEYS signed it
-//!   [2..10]  license id: the key's permanent identity, for a future blocklist
+//!   [2..10]  license id: the key's permanent identity
 //!   [10..12] issue day: days since 2026-01-01 UTC
 //!
 //! The site's server/keys.js writes the same format, and both test against
@@ -50,8 +51,8 @@ pub struct KeyInfo {
 }
 
 impl KeyInfo {
-    /// The license id as 16 hex characters: what support asks for, and what
-    /// a future blocklist will name.
+    /// The license id as 16 hex characters: what the account page and
+    /// support go by, and all that a license check sends.
     pub fn license_id_hex(&self) -> String {
         self.license_id.iter().map(|b| format!("{b:02x}")).collect()
     }

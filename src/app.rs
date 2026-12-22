@@ -73,6 +73,14 @@ impl LicenseModel {
         }
         cx.notify();
     }
+
+    /// escriboapp.com's answer about a license: saved, and passed on to every
+    /// window, only when it changes something.
+    pub fn set_validity(&mut self, license_id: &str, valid: bool, cx: &mut Context<Self>) {
+        if self.license.set_validity(license_id, valid) {
+            self.update(cx, |_| {});
+        }
+    }
 }
 
 pub struct Shared {

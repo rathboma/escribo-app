@@ -34,6 +34,8 @@ sha2 = "0.10"
 smol = "2"
 swash = "0.2"
 unicode-segmentation = "1"
+# License checks everywhere, and AppImage updates on Linux.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd", "png-format"] }
 
 # gpui-ce's clipboard only writes text; arboard carries images.
@@ -43,7 +45,6 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 notify = { version = "8", default-features = false }
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 
 [profile.release]
 opt-level = 3

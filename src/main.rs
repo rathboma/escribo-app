@@ -83,6 +83,7 @@ fn main() {
         cx.bind_keys(default_bindings().as_keybindings(Some(DEFAULT_INPUT_CONTEXT)));
         cx.set_prompt_builder(escribo::ui::prompt::build);
         Shared::init(cx);
+        escribo::license_check::start(cx);
         start_services(cx);
 
         // Start with a window: the files asked for, or a blank one whose
