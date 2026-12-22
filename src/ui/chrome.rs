@@ -390,7 +390,7 @@ impl Editor {
                 }))
         });
 
-        let palette = self.s(cx).kit().palette.clone();
+        let palette = self.kit_in_use(cx).palette;
         let swatches = palette.into_iter().enumerate().map(|(i, hex)| {
             let pressed = self.color_idx == i;
             div()
@@ -558,7 +558,7 @@ impl Editor {
                 .hover(move |st| st.bg(hover).text_color(text))
         };
 
-        let active = s.active_preset().cloned();
+        let active = s.active_preset().cloned().filter(|_| self.pro_unlocked(cx));
         let modified = active.as_ref().is_some_and(|p| s.preset_is_modified(p));
         let preset_label = match &active {
             Some(p) => format!("{}{}", p.name, if modified { " •" } else { "" }),
@@ -733,7 +733,7 @@ impl Editor {
 
     /// The little square that previews a fill (or none).
     pub(crate) fn fill_chip(&self, index: u8, s: f32, r: f32, border: f32, theme: &Theme, cx: &App) -> AnyElement {
-        let kit = self.s(cx).kit();
+        let kit = &self.kit_in_use(cx);
         let base = div().size(px(s)).flex_none().rounded(px(r)).border(px(border)).border_color(theme.border);
         any(match index {
             0 => base.bg(theme.sunken).child(
