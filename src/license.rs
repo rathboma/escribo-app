@@ -6,8 +6,10 @@
 //! here the moment it is started.
 //!
 //! A commercial license is a signed key bought at escriboapp.com/buy/ and
-//! pasted into the license dialog. It is checked offline every time (see
-//! license_key.rs), so editing license.json by hand unlocks nothing.
+//! pasted into the license dialog. Its signature is checked offline every time
+//! (see license_key.rs), so editing license.json by hand unlocks nothing. Its
+//! owner can also disable it to give the license to someone else, which
+//! escribo learns by asking escriboapp.com (see license_check.rs).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -43,6 +45,10 @@ pub struct License {
     pub trial_started_at: Option<u64>,
     /// A commercial license key, as pasted. Only counts if it verifies.
     pub key: Option<String>,
+    /// The license id escriboapp.com last said is not valid. Kept so that
+    /// restarting offline doesn't bring the license back; it only counts
+    /// against the key with that id, and a later "valid" clears it.
+    pub invalid_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +61,9 @@ pub enum Status {
     Trial { days_left: u64 },
     /// The commercial trial has run out.
     TrialEnded,
+    /// A genuine key whose license is no longer valid: disabled by whoever
+    /// bought it, usually to give the license to someone else.
+    Disabled,
     /// A commercial license.
     Licensed,
 }
@@ -68,6 +77,7 @@ impl Status {
                 Some(format!("Trial · {days_left} day{} left", crate::settings::plural(days_left as usize)))
             }
             Status::TrialEnded => Some("Trial ended".into()),
+            Status::Disabled => Some("License disabled".into()),
             Status::Unchosen | Status::Licensed => None,
         }
     }
@@ -79,8 +89,8 @@ pub fn now() -> u64 {
 
 impl License {
     pub fn status(&self, now: u64) -> Status {
-        if self.key_info().is_some() {
-            return Status::Licensed;
+        if let Some(id) = self.license_id() {
+            return if self.invalid_id.as_ref() == Some(&id) { Status::Disabled } else { Status::Licensed };
         }
         match self.choice {
             Some(Use::Personal) if self.personal_confirmed_at.is_some() => Status::Personal,
@@ -105,6 +115,11 @@ impl License {
         self.key.as_deref().and_then(crate::license_key::verify)
     }
 
+    /// The commercial key's license id, if there is one and it is genuine.
+    pub fn license_id(&self) -> Option<String> {
+        self.key_info().map(|k| k.license_id_hex())
+    }
+
     /// Takes a key pasted from the clipboard (or anything holding one, such
     /// as a line of the purchase CSV). Returns false, changing nothing, when
     /// there is no genuine key in it.
@@ -113,13 +128,31 @@ impl License {
             Some(key) => {
                 self.key = Some(key);
                 self.choice = Some(Use::Commercial);
+                self.invalid_id = None;
                 true
             }
             None => false,
         }
     }
 
+    /// Records escriboapp.com's answer about a license id. Returns whether
+    /// anything changed. An answer about a key since replaced is ignored.
+    pub fn set_validity(&mut self, license_id: &str, valid: bool) -> bool {
+        if self.license_id().as_deref() != Some(license_id) {
+            return false;
+        }
+        let invalid_id = (!valid).then(|| license_id.to_string());
+        let changed = self.invalid_id != invalid_id;
+        self.invalid_id = invalid_id;
+        changed
+    }
+
+    /// Switches to the free personal license. A disabled key is forgotten.
     pub fn choose_personal(&mut self, now: u64) {
+        if self.status(now) == Status::Disabled {
+            self.key = None;
+            self.invalid_id = None;
+        }
         self.choice = Some(Use::Personal);
         self.personal_confirmed_at = Some(now);
     }
@@ -222,6 +255,35 @@ mod tests {
         assert_eq!(l.key.as_deref(), Some(fixture_key().as_str()));
         assert_eq!(l.status(T0 + 90 * DAY_SECS), Status::Licensed);
         assert_eq!(l.status(T0).badge(), None);
+    }
+
+    #[test]
+    fn a_disabled_license_locks_until_it_is_valid_again() {
+        let mut l = License::default();
+        assert!(l.enter_key(&fixture_key()));
+        let id = l.license_id().unwrap();
+        assert!(!l.set_validity(&id, true), "nothing changed");
+        assert!(l.set_validity(&id, false));
+        assert_eq!(l.status(T0), Status::Disabled);
+        // Restarting doesn't forget it.
+        let mut l: License = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert_eq!(l.status(T0), Status::Disabled);
+        assert!(l.set_validity(&id, true));
+        assert_eq!(l.status(T0), Status::Licensed);
+        // An answer about some other license changes nothing.
+        assert!(!l.set_validity("ffffffffffffffff", false));
+        assert_eq!(l.status(T0), Status::Licensed);
+    }
+
+    #[test]
+    fn a_disabled_license_can_go_personal() {
+        let mut l = License::default();
+        l.enter_key(&fixture_key());
+        l.set_validity(&l.license_id().unwrap(), false);
+        l.choose_personal(T0);
+        assert_eq!(l.status(T0), Status::Personal);
+        l.start_trial(T0);
+        assert_eq!(l.status(T0), Status::Trial { days_left: 30 });
     }
 
     #[test]

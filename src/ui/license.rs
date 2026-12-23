@@ -36,15 +36,15 @@ impl Editor {
     pub(crate) fn license_overlay(&self, cx: &gpui::App) -> Option<(LicenseView, bool)> {
         match self.license_status(cx) {
             Status::Unchosen => Some((self.license_view.unwrap_or(LicenseView::Choose), true)),
-            // The trial is over: escribo is locked until a license is bought
+            // The trial is over, or the license was disabled: escribo is locked until a license is bought
             // or the free personal license is chosen.
-            Status::TrialEnded => Some((self.license_view.unwrap_or(LicenseView::Commercial), true)),
+            Status::TrialEnded | Status::Disabled => Some((self.license_view.unwrap_or(LicenseView::Commercial), true)),
             _ => self.license_view.map(|v| (v, false)),
         }
     }
 
     fn locked(&self, cx: &gpui::App) -> bool {
-        matches!(self.license_status(cx), Status::Unchosen | Status::TrialEnded)
+        matches!(self.license_status(cx), Status::Unchosen | Status::TrialEnded | Status::Disabled)
     }
 
     /// A new window takes its title from the license.
@@ -71,7 +71,7 @@ impl Editor {
         self.personal_ticked = status == Status::Personal;
         self.license_key_error = None;
         self.license_view = Some(match status {
-            Status::Trial { .. } | Status::TrialEnded | Status::Licensed => LicenseView::Commercial,
+            Status::Trial { .. } | Status::TrialEnded | Status::Disabled | Status::Licensed => LicenseView::Commercial,
             _ => LicenseView::Choose,
         });
         cx.notify();
@@ -94,26 +94,47 @@ impl Editor {
         cx.notify();
     }
 
-    /// "Paste license key": reads a key from the clipboard. A genuine one
-    /// licenses every window at once; anything else explains itself.
+    /// "Paste license key": reads a key from the clipboard. A genuine one is
+    /// checked with escriboapp.com, then licenses every window at once;
+    /// anything else explains itself. Without an answer (offline, say) a
+    /// genuine key is taken as it is, and the hourly check follows up.
     fn paste_license_key(&mut self, cx: &mut Context<Self>) {
+        use crate::license_check::{Answer, ask};
         let pasted = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
-        let entered = self.license.update(cx, |m, cx| {
-            let ok = m.license.enter_key(&pasted);
-            if ok {
-                m.update(cx, |_| {}); // saves, and tells every window
-            }
-            ok
-        });
-        if !entered {
-            self.license_key_error = Some(if crate::license_key::find_in(&pasted).is_some() {
+        let found = crate::license_key::find_in(&pasted);
+        let Some(info) = found.as_deref().and_then(crate::license_key::verify) else {
+            self.license_key_error = Some(if found.is_some() {
                 "That license key isn't valid. Make sure you copied all of it, then try again."
             } else {
                 "Copy your license key first (from your purchase page or escriboapp.com/account), then \
                  click Paste license key."
             });
             cx.notify();
-        }
+            return;
+        };
+        let id = info.license_id_hex();
+        self.license_key_error = None;
+        self.license_checking = Some(cx.spawn(async move |this, cx| {
+            let answer = cx.background_executor().spawn(async move { ask(&id) }).await;
+            this.update(cx, |this, cx| {
+                this.license_checking = None;
+                if answer == Answer::Invalid {
+                    this.license_key_error = Some(
+                        "That license key has been disabled. Ask whoever bought it for a new one, or make one at \
+                         escriboapp.com/account.",
+                    );
+                } else {
+                    this.license.update(cx, |m, cx| {
+                        m.update(cx, |l| {
+                            l.enter_key(&pasted);
+                        })
+                    });
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     pub(super) fn render_license(
@@ -214,7 +235,7 @@ impl Editor {
                 .child(div().text_size(px(12.0)).line_height(px(18.0)).text_color(theme.muted).child(text.to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| this.show_license_page(view, cx)))
         };
-        let commercial_current = matches!(status, Status::Trial { .. } | Status::TrialEnded | Status::Licensed);
+        let commercial_current = !matches!(status, Status::Unchosen | Status::Personal);
         div()
             .flex()
             .flex_col()
@@ -240,8 +261,13 @@ impl Editor {
                         "license-personal",
                         "Personal",
                         "Free",
-                        "Personal projects, students and academics, sole proprietors, and businesses of up to \
-                         2 people. Exports show the escribo watermark.",
+                        if crate::ui::branding::PRO_LOCK {
+                            "Personal projects, students and academics, sole proprietors, and businesses of up to \
+                             2 people. No presets or brand styling, and exports show the escribo watermark."
+                        } else {
+                            "Personal projects, students and academics, sole proprietors, and businesses of up to \
+                             2 people. Exports show the escribo watermark."
+                        },
                         status == Status::Personal,
                         LicenseView::Personal,
                     ))
@@ -249,8 +275,13 @@ impl Editor {
                         "license-commercial",
                         "Commercial",
                         if ON_SALE { "$49 once, per person" } else { "$49 per person · coming soon" },
-                        "For work at larger businesses, and to remove the watermark. Try it free for 30 days, \
-                         no email needed. Nonprofits get 50% off.",
+                        if crate::ui::branding::PRO_LOCK {
+                            "escribo Pro: for work at larger businesses, presets, brand colours, gradients and \
+                             no watermark. Try it free for 30 days, no email needed. Nonprofits get 50% off."
+                        } else {
+                            "For work at larger businesses, and to remove the watermark. Try it free for 30 days, \
+                             no email needed. Nonprofits get 50% off."
+                        },
                         commercial_current,
                         LicenseView::Commercial,
                     )),
@@ -276,9 +307,16 @@ impl Editor {
             .gap(px(14.0))
             .child(heading("Personal use", theme))
             .child(body(
-                "escribo is free for personal use. The free license also covers students, \
-                 academics, sole proprietors, and businesses of up to 2 people. Exports always show the \
-                 escribo watermark: removing it needs a commercial license.",
+                if crate::ui::branding::PRO_LOCK {
+                    "escribo is free for personal use. The free license also covers students, \
+                     academics, sole proprietors, and businesses of up to 2 people. It has the full annotation \
+                     toolkit, redact and crop, and solid fills, and exports always show the escribo watermark. \
+                     Presets, brand colours, gradient fills, advanced styling and brand profiles need escribo Pro."
+                } else {
+                    "escribo is free for personal use. The free license also covers students, \
+                     academics, sole proprietors, and businesses of up to 2 people. Exports always show the \
+                     escribo watermark: removing it needs a commercial license."
+                },
                 theme,
             ))
             .child(
@@ -333,6 +371,15 @@ impl Editor {
                 .into_any_element();
         }
         let (title, text) = match status {
+            Status::Disabled => (
+                "This license has been disabled".to_string(),
+                format!(
+                    "Whoever bought this license turned it off, usually to give it to someone else (license ID {}). \
+                     To keep using escribo for work, ask them for a new key. If your use is covered by the free \
+                     personal license, switch to it instead.",
+                    self.license.read(cx).license.license_id().unwrap_or_default()
+                ),
+            ),
             Status::TrialEnded if !ON_SALE => (
                 "Your free trial has ended".to_string(),
                 "Commercial licenses ($49 once, per person) go on sale soon. If your use is covered by the \
@@ -382,7 +429,7 @@ impl Editor {
             .gap(px(14.0))
             .child(heading(title, theme))
             .child(body(text, theme))
-            .when(ON_SALE, |d| {
+            .when(ON_SALE && status != Status::Disabled, |d| {
                 d.child(body("Already bought a license? Copy your key, then click Paste license key.", theme))
             })
             .when_some(self.license_key_error, |d, message| {
@@ -445,10 +492,17 @@ impl Editor {
             }
             LicenseView::Commercial => {
                 start.push(back.into_any_element());
-                if ON_SALE && status != Status::Licensed {
+                if status == Status::Disabled || ON_SALE && status != Status::Licensed {
+                    let checking = self.license_checking.is_some();
+                    let label = if checking { "Checking…" } else { "Paste license key" };
                     start.push(
-                        button("license-paste", "Paste license key", theme)
-                            .on_click(cx.listener(|this, _, _, cx| this.paste_license_key(cx)))
+                        button("license-paste", label, theme)
+                            .when(checking, |b| b.opacity(0.45).cursor_default())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.license_checking.is_none() {
+                                    this.paste_license_key(cx);
+                                }
+                            }))
                             .into_any_element(),
                     );
                 }
@@ -460,7 +514,7 @@ impl Editor {
                                 .into_any_element(),
                         );
                     }
-                    Status::TrialEnded => {
+                    Status::TrialEnded | Status::Disabled => {
                         end.push(
                             button("license-personal", "Use the free personal license", theme)
                                 .on_click(

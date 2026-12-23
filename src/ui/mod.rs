@@ -134,6 +134,8 @@ pub struct Editor {
     pub(crate) personal_ticked: bool,
     /// Why the last pasted license key was refused, shown in the dialog.
     pub(crate) license_key_error: Option<&'static str>,
+    /// The check on a key just pasted, while it runs.
+    pub(crate) license_checking: Option<Task<()>>,
     pub(crate) text: Rc<RefCell<TextEngine>>,
     pub(crate) doc: Option<Document>,
     pub(crate) loading: bool,
@@ -228,6 +230,7 @@ impl Editor {
             license_view: None,
             personal_ticked: false,
             license_key_error: None,
+            license_checking: None,
             text,
             doc: None,
             loading: false,
@@ -330,7 +333,7 @@ impl Editor {
     /// Re-reads everything that follows the active profile: the armed colour
     /// goes back to the profile's default.
     pub(crate) fn profile_changed(&mut self, cx: &mut Context<Self>) {
-        self.color_idx = self.s(cx).kit().default_idx;
+        self.color_idx = self.kit_in_use(cx).default_idx;
         self.sync_inputs(cx);
         cx.notify();
     }
@@ -470,20 +473,20 @@ impl Editor {
     }
 
     pub(crate) fn color(&self, cx: &App) -> Rgb {
-        let kit = self.s(cx).kit();
+        let kit = &self.kit_in_use(cx);
         rgb(kit.palette.get(self.color_idx).unwrap_or(&kit.palette[0]))
     }
 
     /// One "unit" scaled by the profile's annotation size.
     pub(crate) fn annotation_unit(&self, cx: &App) -> f32 {
         let u = self.doc.as_ref().map(|d| d.shot.unit()).unwrap_or(1.0);
-        u * (self.s(cx).kit().advanced.annotation_scale as f32 / 100.0)
+        u * (self.kit_in_use(cx).advanced.annotation_scale as f32 / 100.0)
     }
 
     pub(crate) fn pick_color(&mut self, i: usize, cx: &mut Context<Self>) {
         self.color_idx = i;
         let color = self.color(cx);
-        let alpha = self.s(cx).kit().advanced.highlight_opacity as f32 / 100.0;
+        let alpha = self.kit_in_use(cx).advanced.highlight_opacity as f32 / 100.0;
         if let Some(doc) = &mut self.doc {
             let mut changed = false;
             for id in &self.selection {

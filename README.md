@@ -59,6 +59,8 @@ If escribo won't start or crashes, the reason is in `~/.local/state/escribo/escr
 
 Settings live in `~/.config/escribo/settings.json`, and the tray's auto-open choice in `app.json` beside it — the same files the Electron version wrote, so profiles, presets and that choice carry over. The first-run choice of personal or commercial use, and the 30-day trial's start date, are kept in `license.json` in the same folder.
 
+A paid license is checked with `escriboapp.com/api/license-check` when escribo starts and every hour after (`src/license_check.rs`). It sends only the license ID. Only that API's own "no valid license" answer, a 404 with a matching JSON body, turns the license off; being offline, an outage or any other error changes nothing. Personal and trial copies never check.
+
 ### Packaging
 
 ```bash
