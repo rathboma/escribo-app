@@ -10,8 +10,7 @@ name: Release
 #
 #   1. create the tag if it doesn't exist, and a draft release with notes
 #   2. build, each natively on its own runner:
-#        Linux    AppImage, .deb and .rpm on x86_64 and arm64
-#                 (+ latest-linux*.yml)
+#        Linux    .deb and .rpm on x86_64 and arm64
 #        Windows  installer and portable .exe, and an .msi (x64)
 #        macOS    universal .dmg
 #   3. attach everything to the draft, with SHA256SUMS, and publish it
@@ -37,10 +36,9 @@ name: Release
 # Actions > Variables). Set it once repo.escriboapp.com is published by
 # release-published.yml: a repo source that 404s breaks `apt update`.
 #
-# The website's /download page and the in-app updaters (escribo's own, and
-# electron-updater in AppImages of the Electron 1.0.0) read the latest
-# published GitHub release, so publishing is what makes a version downloadable.
-# Prerelease tags publish as prereleases, which none of them picks up.
+# The website's /download page reads the latest published GitHub release, so
+# publishing is what makes a version downloadable. Prerelease tags publish as
+# prereleases, which it doesn't pick up.
 #
 # Flatpak builds in build.yml but isn't released yet.
 #
@@ -140,7 +138,7 @@ jobs:
       matrix:
         # Native builds: gpui links the system's Wayland, X11 and fontconfig
         # libraries, which a cross-build would need a whole arm64 sysroot for.
-        # 22.04 sets the oldest glibc the AppImage runs on (2.35).
+        # 22.04 sets the oldest glibc the packages run on (2.35).
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.runner }}
     env:
@@ -177,22 +175,19 @@ jobs:
       - name: Set the version
         run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
 
-      - name: Build the AppImage, deb and rpm
+      - name: Build the deb and rpm
         env:
           GPG_KEY_ID: ${{ steps.gpg.outputs.keyid }}
           LINUX_REPO: ${{ vars.LINUX_REPO == 'true' && '1' || '' }}
-        run: bin/package-linux.sh appimage deb rpm
+        run: bin/package-linux.sh deb rpm
 
-      # The packages, plus latest-linux.yml (x86_64) or latest-linux-arm64.yml.
       - name: Keep the files for the publish job
         uses: actions/upload-artifact@v6
         with:
           name: release-${{ matrix.runner }}
           path: |
-            dist/escribo-*.AppImage
             dist/escribo-*.deb
             dist/escribo-*.rpm
-            dist/latest-linux*.yml
           if-no-files-found: error
 
   build_windows:
@@ -402,8 +397,6 @@ jobs:
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
           echo "$assets"
           for name in \
-            "escribo-$VERSION-linux-x86_64.AppImage" \
-            "escribo-$VERSION-linux-arm64.AppImage" \
             "escribo-$VERSION-linux-x86_64.deb" \
             "escribo-$VERSION-linux-arm64.deb" \
             "escribo-$VERSION-linux-x86_64.rpm" \
@@ -412,8 +405,6 @@ jobs:
             "escribo-$VERSION-windows-installer.exe" \
             "escribo-$VERSION-windows-portable.exe" \
             "escribo-$VERSION-mac-universal.dmg" \
-            latest-linux.yml \
-            latest-linux-arm64.yml \
             SHA256SUMS
           do
             if ! grep -qxF "$name" <<< "$assets"; then

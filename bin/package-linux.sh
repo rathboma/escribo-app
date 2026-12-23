@@ -1,17 +1,16 @@
 #!/bin/bash
 # Packages the release build for Linux:
 #
-#   dist/escribo-<version>-linux-<arch>.AppImage  (+ latest-linux*.yml)
 #   dist/escribo-<version>-linux-<arch>.deb
 #   dist/escribo-<version>-linux-<arch>.rpm
 #   dist/escribo-<version>-linux-<arch>.flatpak
 #
 # <arch> is x86_64 or arm64, as in every release since 1.0.0. The website
 # matches release assets by these names (`suffix` in escribo-web's
-# _data/downloads.yml), and the in-app updater and release.yml look for them
-# too, so change them together.
+# _data/downloads.yml), and release.yml checks for them too, so change them
+# together.
 #
-# Usage: bin/package-linux.sh [appimage] [deb] [rpm] [flatpak]   (default: all)
+# Usage: bin/package-linux.sh [deb] [rpm] [flatpak]   (default: all)
 # Env:   SKIP_BUILD=1  package target/release/escribo as it is
 #        LINUX_REPO=1  make the deb/rpm add escribo's apt/dnf repo on install,
 #                      so the system updater keeps escribo current. Only once
@@ -20,7 +19,7 @@
 #        GPG_KEY_ID    sign the rpm with this key (already in gpg's keyring)
 #
 # Needs: dpkg-deb (deb), rpmbuild (rpm), flatpak-builder plus the flathub
-# remote (flatpak). appimagetool is downloaded on first use.
+# remote (flatpak).
 
 set -euo pipefail
 
@@ -30,12 +29,12 @@ cd "$ROOT"
 APP_ID=com.escriboapp.escribo
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
 case "$(uname -m)" in
-  x86_64) ARCH=x86_64; DEB_ARCH=amd64; RPM_ARCH=x86_64; AI_ARCH=x86_64 ;;
-  aarch64|arm64) ARCH=arm64; DEB_ARCH=arm64; RPM_ARCH=aarch64; AI_ARCH=aarch64 ;;
+  x86_64) ARCH=x86_64; DEB_ARCH=amd64; RPM_ARCH=x86_64 ;;
+  aarch64|arm64) ARCH=arm64; DEB_ARCH=arm64; RPM_ARCH=aarch64 ;;
   *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 FORMATS=("$@")
-[ ${#FORMATS[@]} -eq 0 ] && FORMATS=(appimage deb rpm flatpak)
+[ ${#FORMATS[@]} -eq 0 ] && FORMATS=(deb rpm flatpak)
 NAME="escribo-${VERSION}-linux-${ARCH}"
 DIST="$ROOT/dist"
 STAGE="$DIST/stage"
@@ -91,14 +90,16 @@ if want deb; then
   # The newest glibc symbol the binary links against, so a build on a newer
   # distro doesn't claim to run on an older one.
   glibc="$(objdump -T "$BIN" 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n1)"
+  # wl-clipboard is a hard dependency: copying an image on GNOME's Wayland
+  # session goes through its wl-copy, and nothing else works there.
   cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: escribo
 Version: $VERSION
 Architecture: $DEB_ARCH
 Maintainer: Matthew Rathbone <matthew.rathbone@gmail.com>
 Installed-Size: $size_kb
-Depends: libc6 (>= ${glibc:-2.35}), libgcc-s1, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libwayland-client0, libvulkan1 | libegl1
-Recommends: wl-clipboard, xdg-desktop-portal
+Depends: libc6 (>= ${glibc:-2.35}), libgcc-s1, libxkbcommon0, libxkbcommon-x11-0, libxcb1, libfontconfig1, libwayland-client0, libvulkan1 | libegl1, wl-clipboard
+Recommends: xdg-desktop-portal
 Section: graphics
 Priority: optional
 Homepage: https://escriboapp.com
@@ -130,6 +131,10 @@ BuildArch: $RPM_ARCH
 # are the ones it loads at run time, named by soname too so the same rpm
 # resolves on Fedora, RHEL and openSUSE, whose package names differ.
 Requires: libwayland-client.so.0()(64bit)
+# wl-clipboard is what copies images on GNOME's Wayland session. RHEL and its
+# rebuilds have it only in EPEL, where requiring it would make the rpm
+# uninstallable, so there it is just recommended.
+Requires: (wl-clipboard if (fedora-release-common or openSUSE-release))
 Recommends: libvulkan.so.1()(64bit), libEGL.so.1()(64bit), wl-clipboard, xdg-desktop-portal
 
 %description
@@ -160,45 +165,6 @@ SPEC
   rm -rf "$top"
 fi
 
-# --- AppImage ----------------------------------------------------------------
-if want appimage; then
-  tool="${APPIMAGETOOL:-$DIST/.tools/appimagetool-$AI_ARCH.AppImage}"
-  if [ ! -x "$tool" ]; then
-    mkdir -p "$(dirname "$tool")"
-    curl -fsSL -o "$tool" \
-      "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$AI_ARCH.AppImage"
-    chmod +x "$tool"
-  fi
-  appdir="$DIST/escribo.AppDir"
-  rm -rf "$appdir" && mkdir -p "$appdir"
-  cp -a "$STAGE/usr" "$appdir/"
-  cp packaging/linux/$APP_ID.desktop "$appdir/"
-  cp build/icons/256x256.png "$appdir/$APP_ID.png"
-  ln -s "$APP_ID.png" "$appdir/.DirIcon"
-  ln -s usr/bin/escribo "$appdir/AppRun"
-  # FUSE is not needed to build: let appimagetool unpack itself.
-  ARCH="$AI_ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$appdir" "$DIST/$NAME.AppImage" >/dev/null
-  rm -rf "$appdir"
-
-  # Update metadata in electron-builder's format, for AppImages of the
-  # Electron version (1.0.0): their electron-updater reads latest-linux.yml
-  # (x86_64) or latest-linux-arm64.yml from the latest release, and this is
-  # how they move to this one. escribo's own updater reads the release itself.
-  feed=latest-linux.yml
-  [ "$ARCH" = arm64 ] && feed=latest-linux-arm64.yml
-  sha512="$(openssl dgst -sha512 -binary "$DIST/$NAME.AppImage" | base64 -w0)"
-  cat > "$DIST/$feed" <<YML
-version: $VERSION
-files:
-  - url: $NAME.AppImage
-    sha512: $sha512
-    size: $(stat -c %s "$DIST/$NAME.AppImage")
-path: $NAME.AppImage
-sha512: $sha512
-releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
-YML
-fi
-
 # --- Flatpak -----------------------------------------------------------------
 if want flatpak; then
   fp="$DIST/flatpak"
@@ -216,4 +182,4 @@ if want flatpak; then
 fi
 
 rm -rf "$STAGE"
-ls -la "$DIST"/"$NAME".* "$DIST"/latest-linux*.yml 2>/dev/null
+ls -la "$DIST"/"$NAME".*

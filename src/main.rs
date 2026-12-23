@@ -35,12 +35,6 @@ const QUIT_MODE: QuitMode = QuitMode::Explicit;
 const QUIT_MODE: QuitMode = QuitMode::LastWindowClosed;
 
 fn main() {
-    // The Electron version's updater installs a new AppImage by running it
-    // with this set and waiting for it to exit; it is how 1.0.0 installs
-    // update to this one.
-    if std::env::var_os("APPIMAGE_EXIT_AFTER_INSTALL").is_some() {
-        return;
-    }
     if std::env::var_os("RUST_LOG").is_none() {
         // SAFETY: called before any other thread exists.
         unsafe { std::env::set_var("RUST_LOG", "warn") };
@@ -104,8 +98,7 @@ fn start_services(cx: &mut App) {
     let (tx, rx) = smol::channel::unbounded::<Command>();
     linux::listen_for_instances(tx.clone());
     linux::start_tray(tx.clone());
-    linux::watch_screenshots(tx.clone());
-    linux::check_for_updates(tx);
+    linux::watch_screenshots(tx);
 
     cx.spawn(async move |cx| {
         while let Ok(cmd) = rx.recv().await {
@@ -124,14 +117,6 @@ fn start_services(cx: &mut App) {
                         if let Some(handle) = app::open_window(Source::Empty, cx) {
                             handle.update(cx, |editor, window, cx| editor.choose_file(window, cx)).ok();
                         }
-                    }
-                    Command::UpdateReady(version) => {
-                        cx.show_system_notification(gpui::SystemNotification {
-                            tag: "update".into(),
-                            title: format!("escribo {version} is ready").into(),
-                            body: "It will be used the next time escribo starts.".into(),
-                            actions: Vec::new(),
-                        });
                     }
                     Command::Quit => return true,
                 }
