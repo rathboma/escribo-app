@@ -10,7 +10,7 @@ name: Release
 #
 #   1. create the tag if it doesn't exist, and a draft release with notes
 #   2. build, each natively on its own runner:
-#        Linux    .deb and .rpm on x86_64 and arm64
+#        Linux    .deb, .rpm and .flatpak on x86_64 and arm64
 #        Windows  installer and portable .exe, and an .msi (x64)
 #        macOS    universal .dmg
 #   3. attach everything to the draft, with SHA256SUMS, and publish it
@@ -39,8 +39,6 @@ name: Release
 # The website's /download page reads the latest published GitHub release, so
 # publishing is what makes a version downloadable. Prerelease tags publish as
 # prereleases, which it doesn't pick up.
-#
-# Flatpak builds in build.yml but isn't released yet.
 #
 # Every step is safe to re-run: an existing tag and draft are reused,
 # re-uploaded assets replace the old ones, and publishing an already public
@@ -156,7 +154,8 @@ jobs:
             build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libx11-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcb-randr0-dev libxcb-xinput-dev libfontconfig-dev libglib2.0-dev \
-            libegl1-mesa-dev libgles2-mesa-dev rpm
+            libegl1-mesa-dev libgles2-mesa-dev rpm flatpak flatpak-builder
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - name: Import the GPG signing key
         id: gpg
@@ -175,11 +174,11 @@ jobs:
       - name: Set the version
         run: bin/set-version.sh "${{ needs.create_draft_release.outputs.version }}"
 
-      - name: Build the deb and rpm
+      - name: Build the deb, rpm and Flatpak
         env:
           GPG_KEY_ID: ${{ steps.gpg.outputs.keyid }}
           LINUX_REPO: ${{ vars.LINUX_REPO == 'true' && '1' || '' }}
-        run: bin/package-linux.sh deb rpm
+        run: bin/package-linux.sh deb rpm flatpak
 
       - name: Keep the files for the publish job
         uses: actions/upload-artifact@v6
@@ -188,6 +187,7 @@ jobs:
           path: |
             dist/escribo-*.deb
             dist/escribo-*.rpm
+            dist/escribo-*.flatpak
           if-no-files-found: error
 
   build_windows:
@@ -401,6 +401,8 @@ jobs:
             "escribo-$VERSION-linux-arm64.deb" \
             "escribo-$VERSION-linux-x86_64.rpm" \
             "escribo-$VERSION-linux-arm64.rpm" \
+            "escribo-$VERSION-linux-x86_64.flatpak" \
+            "escribo-$VERSION-linux-arm64.flatpak" \
             "escribo-$VERSION-windows-x64.msi" \
             "escribo-$VERSION-windows-installer.exe" \
             "escribo-$VERSION-windows-portable.exe" \

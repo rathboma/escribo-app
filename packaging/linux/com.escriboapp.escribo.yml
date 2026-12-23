@@ -14,12 +14,29 @@ finish-args:
   - --socket=fallback-x11
   - --share=ipc
   - --device=dri
+  # Paid licenses check in with escribo's website.
+  - --share=network
   # The Screenshots folder is watched for new shots.
   - --filesystem=xdg-pictures
   # The tray icon (StatusNotifierItem) and update notices.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --talk-name=org.freedesktop.Notifications
+cleanup:
+  - /share/man
+  - /share/bash-completion
 modules:
+  # wl-copy puts images on the clipboard; GNOME on Wayland has no other way,
+  # and the sandbox can't reach the system's copy.
+  - name: wl-clipboard
+    buildsystem: meson
+    # The SDK's fish points completions at /usr, which is read-only here.
+    config-opts:
+      - -Dfishcompletiondir=no
+      - -Dzshcompletiondir=no
+    sources:
+      - type: archive
+        url: https://github.com/bugaevc/wl-clipboard/archive/refs/tags/v2.2.1.tar.gz
+        sha256: 6eb8081207fb5581d1d82c4bcd9587205a31a3d47bea3ebeb7f41aa1143783eb
   - name: escribo
     buildsystem: simple
     build-commands:

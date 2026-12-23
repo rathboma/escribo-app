@@ -53,6 +53,18 @@ jobs:
       - name: Build & package Linux app
         run: bin/package-linux.sh
 
+      # The sandbox has its own libraries and its own wl-copy, so check both
+      # there: nothing on the host stands in for them.
+      - name: Install and run the Flatpak
+        run: |
+          set -eux
+          flatpak install --user -y ./dist/*.flatpak
+          flatpak run com.escriboapp.escribo --version
+          flatpak run --command=wl-copy com.escriboapp.escribo --version
+          flatpak run --command=sh com.escriboapp.escribo -c \
+            'if ldd /app/bin/escribo | grep "not found"; then exit 1; fi'
+          flatpak uninstall --user -y com.escriboapp.escribo
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -114,6 +126,54 @@ jobs:
           if ldd /usr/bin/escribo | grep 'not found'; then exit 1; fi
           $remove
           test ! -e /usr/bin/escribo
+
+  # Pack the snap, install it confined, and start it on a virtual display: it
+  # has to find the real Pictures folder and hand a second launch to the first.
+  build_snap:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v5
+
+      - name: Fetch the packages
+        uses: actions/download-artifact@v7
+        with:
+          name: linux-build
+          path: dist
+
+      - name: Prepare the snap project
+        run: bin/package-snap.sh
+
+      - name: Pack the snap
+        id: snap
+        uses: snapcore/action-build@v1
+        with:
+          path: dist/snap
+
+      - name: Install and run the snap
+        run: |
+          set -eux
+          sudo apt-get update && sudo apt-get install -y xvfb
+          sudo snap install --dangerous "${{ steps.snap.outputs.snap }}"
+          snap connections escribo
+          snap run escribo --version
+          snap run --shell escribo -c 'command -v wl-copy'
+          mkdir -p ~/Pictures
+          xvfb-run -a snap run escribo > escribo.log 2>&1 &
+          sleep 20
+          cat escribo.log
+          test -d ~/Pictures/Screenshots
+          timeout 20 snap run escribo --quit
+          timeout 20 bash -c 'while pgrep -x escribo; do sleep 1; done'
+          sudo snap remove escribo
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: snap-build
+          path: ${{ steps.snap.outputs.snap }}
+          if-no-files-found: error
 
   # Windows and macOS: the same packaging release.yml runs, unsigned.
   build_windows:
