@@ -60,8 +60,7 @@ fn tray_icon() -> Vec<ksni::Icon> {
 }
 
 /// Whether the desktop can find escribo's icon by name. Installed packages
-/// put it in the hicolor theme (a Flatpak under /app/share, which the host
-/// sees through its exports); a development build has none.
+/// put it in the hicolor theme; a development build has none.
 fn themed_icon_installed() -> bool {
     let system = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
     let system = if system.is_empty() { "/usr/local/share:/usr/share".to_string() } else { system };
@@ -159,9 +158,7 @@ pub fn start_tray(tx: Sender) {
             use ksni::TrayMethods;
             let tray =
                 Tray { tx, themed_icon: themed_icon_installed(), recent: recent_screenshots(&screenshots_dir()) };
-            // A Flatpak may not own the tray item's usual bus name; hosts accept
-            // the connection's own name instead.
-            match smol::block_on(tray.disable_dbus_name(flatpak_id().is_some()).spawn()) {
+            match smol::block_on(tray.spawn()) {
                 Ok(handle) => {
                     // The service runs on ksni's own thread; the handle keeps
                     // it alive, and lets the watcher update the menu.
@@ -361,24 +358,9 @@ fn save_open_on_screenshot(on: bool) {
 Single instance
 ========================================================================== */
 
-/// The app id when running as a Flatpak.
-fn flatpak_id() -> Option<String> {
-    std::env::var("FLATPAK_ID").ok().filter(|id| !id.is_empty())
-}
-
-/// The directory for the socket under the runtime directory. Each launch of a
-/// Flatpak has a private runtime directory apart from `app/<id>`, so that is
-/// the one place a second launch can find the first.
-fn socket_dir(runtime: PathBuf, flatpak: Option<&str>) -> PathBuf {
-    match flatpak {
-        Some(id) => runtime.join("app").join(id),
-        None => runtime,
-    }
-}
-
 fn socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(|dir| socket_dir(PathBuf::from(dir), flatpak_id().as_deref()))
+        .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join(format!("escribo-{}", uid())));
     std::fs::create_dir_all(&dir).ok();
     dir.join("escribo.sock")
@@ -479,16 +461,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(recent, ["f.png", "e.png", "d.webp", "c.png", "b.jpg"]);
         assert!(recent_screenshots(Path::new("/nonexistent/escribo")).is_empty());
-    }
-
-    #[test]
-    fn flatpak_launches_share_a_socket_dir() {
-        let runtime = PathBuf::from("/run/user/1000");
-        assert_eq!(socket_dir(runtime.clone(), None), runtime);
-        assert_eq!(
-            socket_dir(runtime, Some("com.escriboapp.escribo")),
-            Path::new("/run/user/1000/app/com.escriboapp.escribo")
-        );
     }
 
     #[test]

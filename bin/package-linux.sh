@@ -3,14 +3,13 @@
 #
 #   dist/escribo-<version>-linux-<arch>.deb
 #   dist/escribo-<version>-linux-<arch>.rpm
-#   dist/escribo-<version>-linux-<arch>.flatpak
 #
 # <arch> is x86_64 or arm64, as in every release since 1.0.0. The website
 # matches release assets by these names (`suffix` in escribo-web's
 # _data/downloads.yml), and release.yml checks for them too, so change them
 # together.
 #
-# Usage: bin/package-linux.sh [deb] [rpm] [flatpak]   (default: all)
+# Usage: bin/package-linux.sh [deb] [rpm]   (default: both)
 # Env:   SKIP_BUILD=1  package target/release/escribo as it is
 #        LINUX_REPO=1  make the deb/rpm add escribo's apt/dnf repo on install,
 #                      so the system updater keeps escribo current. Only once
@@ -18,8 +17,7 @@
 #                      there makes every `apt update` on the machine fail.
 #        GPG_KEY_ID    sign the rpm with this key (already in gpg's keyring)
 #
-# Needs: dpkg-deb (deb), rpmbuild (rpm), flatpak-builder plus the flathub
-# remote (flatpak).
+# Needs: dpkg-deb (deb), rpmbuild (rpm).
 
 set -euo pipefail
 
@@ -34,7 +32,7 @@ case "$(uname -m)" in
   *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 FORMATS=("$@")
-[ ${#FORMATS[@]} -eq 0 ] && FORMATS=(deb rpm flatpak)
+[ ${#FORMATS[@]} -eq 0 ] && FORMATS=(deb rpm)
 NAME="escribo-${VERSION}-linux-${ARCH}"
 DIST="$ROOT/dist"
 STAGE="$DIST/stage"
@@ -163,22 +161,6 @@ SPEC
     rpm -qpi "$DIST/$NAME.rpm" | grep -i '^Signature'
   fi
   rm -rf "$top"
-fi
-
-# --- Flatpak -----------------------------------------------------------------
-if want flatpak; then
-  fp="$DIST/flatpak"
-  rm -rf "$fp" && mkdir -p "$fp"
-  cp packaging/linux/$APP_ID.yml "$fp/"
-  cp -a "$STAGE" "$fp/stage"
-  (
-    cd "$fp"
-    flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
-      --repo=repo build "$APP_ID.yml"
-    flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-      repo "$DIST/$NAME.flatpak" "$APP_ID"
-  )
-  rm -rf "$fp"
 fi
 
 rm -rf "$STAGE"
